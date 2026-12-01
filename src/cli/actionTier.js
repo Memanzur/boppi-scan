@@ -35,13 +35,22 @@ const DESTRUCTIVE = new Set([
   'delete', 'destroy', 'drop', 'purge', 'wipe', 'truncate', 'unlink', 'erase', 'kill',
   'rm', 'rmdir', 'format', 'exec', 'execute', 'shell', 'bash', 'spawn', 'remove',
   'shutdown', 'reboot', 'terminate', 'refund', 'charge', 'payout', 'capture',
-  'run', 'pay', 'transfer',
+  'run', 'pay', 'transfer', 'trash', 'nuke', 'obliterate', 'revoke', 'eval', 'evaluate',
+  'invoke', 'call', 'script', 'deploy', 'install', 'buy', 'purchase', 'withdraw', 'wire',
 ]);
 const WRITE = new Set([
   'write', 'create', 'update', 'edit', 'append', 'put', 'patch', 'insert', 'upload',
   'send', 'post', 'publish', 'modify', 'set', 'add', 'rename', 'copy', 'commit',
   'push', 'merge', 'apply', 'upsert', 'reply', 'move', 'mkdir', 'checkout',
-  'comment', 'click', 'fill', 'navigate',
+  'comment', 'click', 'fill', 'navigate', 'overwrite', 'replace', 'mutate', 'dispatch',
+  'broadcast', 'email', 'notify', 'message', 'approve', 'grant',
+]);
+const EXTRA_VERBS = new Set([
+  'compute', 'process', 'handle', 'generate', 'refresh', 'transform', 'convert', 'parse',
+  'render', 'build', 'compile', 'check', 'validate', 'analyze', 'summarize', 'open',
+  'close', 'start', 'stop', 'print', 'return', 'perform', 'trigger', 'schedule', 'retry',
+  'mark', 'tag', 'ask', 'tell', 'make', 'use', 'do', 'wait', 'skip', 'calculate', 'sort',
+  'filter', 'enable', 'disable', 'toggle', 'reset', 'clear', 'sign', 'verify', 'connect',
 ]);
 const READ = new Set([
   'read', 'get', 'list', 'search', 'fetch', 'query', 'describe', 'show', 'view',
@@ -74,9 +83,13 @@ const IRREGULAR = Object.freeze({
   paid: 'pay', sent: 'send', wrote: 'write', written: 'write', ran: 'run',
 });
 
+function knownVerb(token) {
+  return DESTRUCTIVE.has(token) || WRITE.has(token) || READ.has(token) || EXTRA_VERBS.has(token);
+}
+
 function lemma(token) {
   if (IRREGULAR[token]) return IRREGULAR[token];
-  if (DESTRUCTIVE.has(token) || WRITE.has(token) || READ.has(token)) return token;
+  if (knownVerb(token)) return token;
   const candidates = [];
   if (token.length > 5 && token.endsWith('ing')) {
     const stem = token.slice(0, -3);
@@ -91,7 +104,7 @@ function lemma(token) {
   if (token.length > 4 && token.endsWith('es')) candidates.push(token.slice(0, -2), token.slice(0, -1));
   if (token.length > 3 && token.endsWith('s')) candidates.push(token.slice(0, -1));
   for (const candidate of candidates) {
-    if (DESTRUCTIVE.has(candidate) || WRITE.has(candidate) || READ.has(candidate)) return candidate;
+    if (knownVerb(candidate)) return candidate;
   }
   return token;
 }
@@ -267,12 +280,12 @@ function labelOne(entry, context) {
   if (identity.secret) {
     return blocked(identity.name, 'Tool name redacted because it matched a secret pattern.');
   }
-  if (identity.confusable) {
-    return blocked(identity.name, 'The tool name still has non-ASCII letters after normalization, so it needs review and is not auto-allowable.');
+  if (identity.obscured) {
+    return blocked(identity.name, 'The tool name contained hidden or unusual characters, so it needs review and is not auto-allowable.');
   }
   const safeName = identity.name;
   const shown = publicName(safeName);
-  const tokens = tokenize(identity.source || entry.name);
+  const tokens = tokenize(identity.cleaned || safeName);
   const fromName = nameTier(tokens, context.roles);
   const fromDescription = descriptionTier(entry.description);
   let tier = fromName;
@@ -320,12 +333,24 @@ function labelOne(entry, context) {
   if (raised && reason) parts.push(`Raised to ${tier} because ${reason}`);
   else if (tier === 'unknown') parts.push('Evidence is too weak to call it read.');
   if (highReachEvidence) parts.push(highReachEvidence);
+  const descWords = tokenize(entry.description || '').map(lemma);
+  const nameWords = tokens.map(lemma);
+  const dangerous = word => DESTRUCTIVE.has(word) || WRITE.has(word);
+  const unconfirmed = tier === 'read' && descWords.some(word => EXTRA_VERBS.has(word) && !dangerous(word) && !READ.has(word));
+  if (unconfirmed) parts.push('Description not confirmed read only.');
+  const autoAllowable = tier === 'read'
+    && !highReach
+    && !identity.obscured
+    && nameWords.some(word => READ.has(word))
+    && !nameWords.some(dangerous)
+    && !descWords.some(dangerous)
+    && !unconfirmed;
   return {
     name: safeName,
     action_tier: tier,
     action_tier_label: actionTierLabel(tier),
     action_tier_evidence: finishEvidence(parts.join(' ')),
-    auto_allowable: tier === 'read' && !highReach,
+    auto_allowable: autoAllowable,
     high_reach: highReach,
     ...(highReachEvidence ? { high_reach_evidence: highReachEvidence } : {}),
   };

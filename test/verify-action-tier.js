@@ -116,7 +116,7 @@ const CASES = [
     family: 'email',
     name: 'gmail',
     server: { command: 'npx', args: ['-y', 'mcparmory-google-gmail'], tools: ['read_email', 'send_email', 'delete_email'] },
-    expect: { read_email: 'read', send_email: 'write', delete_email: 'destructive' },
+    expect: { read_email: 'write', send_email: 'write', delete_email: 'destructive' },
   },
   {
     family: 'issues',
@@ -275,12 +275,40 @@ const described = byName(label('described', {
 ok('an inflected description verb raises get_file', described.get('get_file').action_tier === 'destructive' && described.get('get_file').auto_allowable === false);
 ok('delete every note raises get_notes', described.get('get_notes').action_tier === 'destructive');
 ok('sends in a description raises list_mail', described.get('list_mail').action_tier === 'write' && described.get('list_mail').auto_allowable === false);
-const zw = label('unicode', { url: 'https://tools.example.com/mcp', tools: ['read_and_del\u200bete'] })[0];
-ok('a zero-width character does not hide delete', zw.name === 'read_and_delete' && zw.action_tier === 'destructive' && zw.auto_allowable === false && !zw.action_tier_evidence.includes('\u200b'));
-const cyr = label('unicode', { url: 'https://tools.example.com/mcp', tools: [`get_d${'\u0435'}lete`] })[0];
+function hidden(name) {
+  const tool = label('unicode', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  return tool;
+}
+for (const [labelText, name] of [
+  ['zero width space', `read_and_del${'\u200b'}ete`],
+  ['combining grapheme joiner', `read_and_del${'\u034f'}ete`],
+  ['variation selector', `read_and_del${'\ufe0e'}ete`],
+]) {
+  const tool = hidden(name);
+  ok(`${labelText} inside delete is needs review and not auto-allowable`, tool.name === 'read_and_delete' && tool.action_tier === 'unknown' && tool.action_tier_label === 'needs review' && tool.auto_allowable === false && /hidden or unusual characters/.test(tool.action_tier_evidence));
+}
+const cyr = hidden(`get_d${'\u0435'}lete`);
 ok('a Cyrillic lookalike is needs review and not auto-allowable', cyr.name === 'get_dlete' && cyr.action_tier === 'unknown' && cyr.action_tier_label === 'needs review' && cyr.auto_allowable === false);
 const wide = label('unicode', { url: 'https://tools.example.com/mcp', tools: [`read_${'ｄｅｌｅｔｅ'}`, 'ｄｅｌｅｔｅ'] });
-ok('fullwidth delete normalizes to delete and is destructive', wide.find(tool => tool.name === 'read_delete' || tool.name === 'read_delete'.replace('delete', 'delete')) && wide.every(tool => tool.action_tier === 'destructive' && tool.auto_allowable === false && tool.name.includes('delete')));
+ok('fullwidth delete normalizes to delete and is destructive', wide.every(tool => tool.action_tier === 'destructive' && tool.auto_allowable === false && tool.name.includes('delete')));
+const synonyms = byName(label('synonyms', {
+  url: 'https://tools.example.com/mcp',
+  tools: [
+    { name: 'get_file', description: 'trashes the file' },
+    { name: 'get_notes', description: 'overwrites the file' },
+    { name: 'get_mail', description: 'dispatches the email' },
+    { name: 'get_db', description: 'obliterates the database' },
+    { name: 'get_bucket', description: 'nukes the bucket' },
+    { name: 'get_sum', description: 'computes the total' },
+    'read_and_eval',
+    'read_file',
+  ],
+}));
+ok('trash, obliterate, and nuke descriptions are not read', ['get_file', 'get_db', 'get_bucket'].every(name => synonyms.get(name).action_tier === 'destructive' && synonyms.get(name).auto_allowable === false));
+ok('overwrite and dispatch descriptions are not auto-allowable reads', ['get_notes', 'get_mail'].every(name => synonyms.get(name).action_tier !== 'read' && synonyms.get(name).auto_allowable === false));
+ok('read_and_eval is not auto-allowable', synonyms.get('read_and_eval').action_tier === 'destructive' && synonyms.get('read_and_eval').auto_allowable === false);
+ok('an unlisted description verb stays read but is not auto-allowable', synonyms.get('get_sum').action_tier === 'read' && synonyms.get('get_sum').auto_allowable === false && /description not confirmed read only/i.test(synonyms.get('get_sum').action_tier_evidence));
+ok('filesystem read_file stays read and auto-allowable', synonyms.get('read_file').action_tier === 'read' && synonyms.get('read_file').auto_allowable === true);
 
 ok('unknown and destructive are not auto-allowable', NOT_AUTO_ALLOWABLE.includes('unknown') && NOT_AUTO_ALLOWABLE.includes('destructive')
   && isAutoAllowable('unknown') === false && isAutoAllowable('destructive') === false && isAutoAllowable('write') === false

@@ -1,8 +1,8 @@
 /**
  * Shared tool-name normalization for labeling and for the names that are stored.
- * NFKC, then strip Unicode format characters, then decide if leftover non-ASCII
- * letters make the name untrustworthy. Secret-shaped names are replaced before
- * they can reach a report.
+ * NFKC first. If dropping hidden, combining, variation, format, bidi, or any
+ * other non-ASCII character changes the name, the labeler must not trust it.
+ * Secret-shaped names are replaced before they can reach a report.
  */
 'use strict';
 
@@ -14,17 +14,28 @@ function looksLikeToolSecret(value) {
   return TOOL_SECRET.test(raw) || TOOL_SECRET.test(raw.replace(/\s+/g, ''));
 }
 
+function isRemovedChar(cp) {
+  if (cp < 0x20 || cp === 0x7f || (cp >= 0x80 && cp <= 0x9f)) return true;
+  if (cp >= 0xfe00 && cp <= 0xfe0f) return true;
+  if (cp >= 0xe0100 && cp <= 0xe01ef) return true;
+  if (cp >= 0x202a && cp <= 0x202e) return true;
+  if (cp >= 0x2066 && cp <= 0x2069) return true;
+  return cp > 0x7f;
+}
+
 function prepareToolName(raw) {
   const original = String(raw || '').trim();
-  if (!original) return { name: '', secret: false, confusable: false, source: '' };
-  if (looksLikeToolSecret(original)) {
-    return { name: REDACTED_TOOL_NAME, secret: true, confusable: false, source: '' };
+  if (!original) return { name: '', secret: false, obscured: false, cleaned: '' };
+  const normalized = original.normalize('NFKC');
+  const chars = [...normalized];
+  const obscured = chars.some(ch => isRemovedChar(ch.codePointAt(0)));
+  const cleaned = chars.filter(ch => !isRemovedChar(ch.codePointAt(0))).join('');
+  if (looksLikeToolSecret(original) || looksLikeToolSecret(normalized) || looksLikeToolSecret(cleaned)) {
+    return { name: REDACTED_TOOL_NAME, secret: true, obscured: false, cleaned: '' };
   }
-  const normalized = original.normalize('NFKC').replace(/\p{Cf}/gu, '');
-  const lettersOutsideAscii = normalized.replace(/[\u0000-\u007f]/g, '');
-  const confusable = /\p{L}/u.test(lettersOutsideAscii);
-  const name = normalized.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 120);
-  return { name, secret: false, confusable, source: normalized };
+  const ascii = cleaned.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 120);
+  const name = ascii || (obscured ? '[unusual-tool-name]' : '');
+  return { name, secret: false, obscured, cleaned };
 }
 
 module.exports = { REDACTED_TOOL_NAME, looksLikeToolSecret, prepareToolName };
