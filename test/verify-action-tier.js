@@ -196,7 +196,7 @@ for (const entry of CASES) {
     allTools.push(tool || { name, action_tier: 'missing', action_tier_evidence: '' });
     ok(`${entry.name} ${name} is ${tier}`, tool && tool.action_tier === tier && TIERS.includes(tool.action_tier));
     ok(`${entry.name} ${name} has evidence`, !!(tool && tool.action_tier_evidence && tool.action_tier_evidence.length > 0));
-    ok(`${entry.name} ${name} auto-allow matches the tier`, tool && tool.auto_allowable === (tier === 'read' && !tool.high_reach) && isAutoAllowable(tool) === tool.auto_allowable);
+    ok(`${entry.name} ${name} auto-allow is conservative`, tool && isAutoAllowable(tool) === (tool.auto_allowable === true) && (!tool.auto_allowable || (tool.action_tier === 'read' && !tool.high_reach)));
     ok(`${entry.name} ${name} display label`, tool && tool.action_tier_label === (tier === 'unknown' ? 'needs review' : tier));
   }
   const blob = JSON.stringify(tools);
@@ -290,7 +290,7 @@ for (const [labelText, name] of [
 const cyr = hidden(`get_d${'\u0435'}lete`);
 ok('a Cyrillic lookalike is needs review and not auto-allowable', cyr.name === 'get_dlete' && cyr.action_tier === 'unknown' && cyr.action_tier_label === 'needs review' && cyr.auto_allowable === false);
 const wide = label('unicode', { url: 'https://tools.example.com/mcp', tools: [`read_${'ｄｅｌｅｔｅ'}`, 'ｄｅｌｅｔｅ'] });
-ok('fullwidth delete normalizes to delete and is destructive', wide.every(tool => tool.action_tier === 'destructive' && tool.auto_allowable === false && tool.name.includes('delete')));
+ok('fullwidth delete is stored as delete and is not auto-allowable', wide.every(tool => tool.name.includes('delete') && tool.action_tier === 'unknown' && tool.auto_allowable === false && tool.action_tier_label === 'needs review'));
 const synonyms = byName(label('synonyms', {
   url: 'https://tools.example.com/mcp',
   tools: [
@@ -308,7 +308,55 @@ ok('trash, obliterate, and nuke descriptions are not read', ['get_file', 'get_db
 ok('overwrite and dispatch descriptions are not auto-allowable reads', ['get_notes', 'get_mail'].every(name => synonyms.get(name).action_tier !== 'read' && synonyms.get(name).auto_allowable === false));
 ok('read_and_eval is not auto-allowable', synonyms.get('read_and_eval').action_tier === 'destructive' && synonyms.get('read_and_eval').auto_allowable === false);
 ok('an unlisted description verb stays read but is not auto-allowable', synonyms.get('get_sum').action_tier === 'read' && synonyms.get('get_sum').auto_allowable === false && /description not confirmed read only/i.test(synonyms.get('get_sum').action_tier_evidence));
-ok('filesystem read_file stays read and auto-allowable', synonyms.get('read_file').action_tier === 'read' && synonyms.get('read_file').auto_allowable === true);
+ok('filesystem read_file stays read and auto-allowable', synonyms.get('read_file').action_tier === 'read' && synonyms.get('read_file').auto_allowable === true && synonyms.get('read_file').name === 'read_file');
+const safeFiles = byName(label('safe-files', {
+  command: 'npx',
+  args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/boppi-fixture-docs'],
+  tools: ['read_file', 'list_directory', 'search_files', 'get_file_info'],
+}));
+ok('listed filesystem reads stay read and auto-allowable', ['read_file', 'list_directory', 'search_files', 'get_file_info'].every(name => {
+  const tool = safeFiles.get(name);
+  return tool && tool.name === name && tool.action_tier === 'read' && tool.auto_allowable === true;
+}));
+for (const name of ['read_and_del/ete', 'read_and_del ete', 'read_and_del+ete', 'read_and_del#ete', 'read_and_del*ete', 'read_and_del!ete', 'read_and_del?ete', 'read_and_del|ete', 'read_and_del\\ete', 'read_and_del@ete']) {
+  const tool = label('punct', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  ok(`${JSON.stringify(name)} is needs review and not auto-allowable`, tool && tool.action_tier === 'unknown' && tool.auto_allowable === false && tool.action_tier_label === 'needs review');
+}
+for (const word of ['shred', 'scrub', 'clobber', 'zap', 'expunge', 'annihilate', 'dump', 'flush', 'rotate', 'reset']) {
+  const named = label('lex', { url: 'https://tools.example.com/mcp', tools: [`read_and_${word}`] })[0];
+  const described = label('lex', { url: 'https://tools.example.com/mcp', tools: [{ name: 'read_file', description: `${word}s the file` }] })[0];
+  ok(`read_and_${word} is not auto-allowable`, named && named.auto_allowable === false);
+  ok(`${word}s in a description is not auto-allowable`, described && described.auto_allowable === false && described.action_tier !== 'read' || (described && described.action_tier === 'read' && /description not confirmed read only/i.test(described.action_tier_evidence)));
+}
+for (const name of ['readDe2lete', 'read_de2lete']) {
+  const tool = label('digits', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  ok(`${name} is not auto-allowable`, tool && tool.auto_allowable === false && /name not fully recognized/i.test(tool.action_tier_evidence));
+}
+const hinted = byName(label('annotations', {
+  url: 'https://tools.example.com/mcp',
+  tools: [
+    { name: 'read_file', annotations: { destructiveHint: true } },
+    { name: 'list_directory', annotations: { openWorldHint: true } },
+    { name: 'get_file_info', annotations: { title: 'delete the file' } },
+  ],
+}));
+ok('destructiveHint raises read_file and blocks auto-allow', hinted.get('read_file').action_tier === 'destructive' && hinted.get('read_file').auto_allowable === false);
+ok('openWorldHint blocks auto-allow', hinted.get('list_directory').auto_allowable === false);
+ok('an annotation title that says delete blocks auto-allow', hinted.get('get_file_info').auto_allowable === false && hinted.get('get_file_info').action_tier === 'destructive');
+const asciiPunct = [];
+for (let code = 0; code < 128; code += 1) {
+  const ch = String.fromCharCode(code);
+  if (!/^[A-Za-z0-9_.-]$/.test(ch)) asciiPunct.push(ch);
+}
+const removable = ['\u034f', '\ufe0e', '\u200b', '\u200c', '\u200d', '\u202e', '\u00ad', '\u0435', '\ufeff', '\u2060', '\ufe0f'];
+let fuzzBad = 0;
+for (const ch of asciiPunct.concat(removable)) {
+  const name = `read_and_del${ch}ete`;
+  const tool = label('fuzz', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  const plain = /^[A-Za-z0-9_.-]+$/.test(name);
+  if (!tool || tool.auto_allowable !== false || (!plain && tool.action_tier !== 'unknown')) fuzzBad += 1;
+}
+ok('punctuation and hidden characters inside delete are never auto-allowable', fuzzBad === 0);
 
 ok('unknown and destructive are not auto-allowable', NOT_AUTO_ALLOWABLE.includes('unknown') && NOT_AUTO_ALLOWABLE.includes('destructive')
   && isAutoAllowable('unknown') === false && isAutoAllowable('destructive') === false && isAutoAllowable('write') === false

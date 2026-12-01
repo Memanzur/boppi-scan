@@ -25,17 +25,17 @@ function isRemovedChar(cp) {
 
 function prepareToolName(raw) {
   const original = String(raw || '').trim();
-  if (!original) return { name: '', secret: false, obscured: false, cleaned: '' };
+  if (!original) return { name: '', secret: false, plain: false, cleaned: '' };
   const normalized = original.normalize('NFKC');
   const chars = [...normalized];
-  const obscured = chars.some(ch => isRemovedChar(ch.codePointAt(0)));
   const cleaned = chars.filter(ch => !isRemovedChar(ch.codePointAt(0))).join('');
   if (looksLikeToolSecret(original) || looksLikeToolSecret(normalized) || looksLikeToolSecret(cleaned)) {
-    return { name: REDACTED_TOOL_NAME, secret: true, obscured: false, cleaned: '' };
+    return { name: REDACTED_TOOL_NAME, secret: true, plain: false, cleaned: '' };
   }
+  const plain = /^[A-Za-z0-9_.-]+$/.test(original);
+  if (plain) return { name: original.slice(0, 120), secret: false, plain: true, cleaned: original.slice(0, 120) };
   const ascii = cleaned.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 120);
-  const name = ascii || (obscured ? '[unusual-tool-name]' : '');
-  return { name, secret: false, obscured, cleaned };
+  return { name: ascii || '[unusual-tool-name]', secret: false, plain: false, cleaned: ascii };
 }
 
 module.exports = { REDACTED_TOOL_NAME, looksLikeToolSecret, prepareToolName };

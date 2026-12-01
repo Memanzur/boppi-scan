@@ -55,15 +55,29 @@ const EXTRA_VERBS = new Set([
 const READ = new Set([
   'read', 'get', 'list', 'search', 'fetch', 'query', 'describe', 'show', 'view',
   'find', 'status', 'info', 'head', 'cat', 'ls', 'select', 'count', 'preview',
-  'download', 'screenshot', 'snapshot',
+  'download', 'screenshot', 'snapshot', 'lookup', 'stat', 'tail', 'browse', 'inspect', 'check',
+]);
+/** Closed noun list for auto-allow. A token in both this set and READ counts as a noun. */
+const NOUNS = new Set([
+  'file', 'files', 'dir', 'directory', 'directories', 'folder', 'path', 'resource', 'resources',
+  'item', 'items', 'issue', 'issues', 'page', 'pages', 'doc', 'docs', 'document', 'record', 'records',
+  'row', 'rows', 'table', 'tables', 'schema', 'log', 'logs', 'metric', 'metrics', 'user', 'users',
+  'repo', 'repos', 'branch', 'branches', 'commit', 'commits', 'pr', 'prs', 'pull', 'request', 'requests',
+  'comment', 'comments', 'project', 'projects', 'note', 'notes', 'event', 'events', 'entry', 'entries',
+  'content', 'contents', 'text', 'by', 'id', 'name', 'all', 'latest', 'recent', 'details', 'metadata',
+  'tree', 'tags', 'labels', 'version', 'versions', 'info', 'status', 'preview', 'head', 'tail', 'stat',
+]);
+const DESC_WORDS = new Set([
+  'a', 'an', 'the', 'this', 'that', 'these', 'those', 'to', 'of', 'for', 'and', 'or', 'with', 'from',
+  'in', 'on', 'by', 'into', 'via', 'only', 'just', 'please', 'every', 'its', 'their', 'your', 'is', 'it',
+  'be', 'as', 'at', 'reads', 'returns', 'gets', 'lists', 'shows', 'searches', 'fetches', 'describes',
+  'retrieves', 'finds', 'views', 'counts',
 ]);
 const COMMAND_ROLES = new Set(['commands', 'shell-files', 'kube', 'code']);
 const SECRET = /(?:^|[^A-Za-z0-9])(?:sk|ghp|xox[baprs])-[A-Za-z0-9_-]{8,}|-----BEGIN [^-]*PRIVATE KEY-----|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+/i;
 
 function isAutoAllowable(tierOrTool) {
-  if (tierOrTool && typeof tierOrTool === 'object') {
-    return tierOrTool.action_tier === 'read' && tierOrTool.high_reach !== true;
-  }
+  if (tierOrTool && typeof tierOrTool === 'object') return tierOrTool.auto_allowable === true;
   return tierOrTool === 'read';
 }
 
@@ -77,6 +91,36 @@ function tokenize(value) {
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter(Boolean);
+}
+
+/** Same splits as the stored name: underscore, hyphen, dot, and camelCase. Digits stay inside a token. */
+function tokenizeName(value) {
+  return String(value || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.-]+|\s+/)
+    .map(token => token.toLowerCase())
+    .filter(Boolean);
+}
+
+function descriptionConfirmed(text) {
+  if (text == null || String(text).trim() === '') return true;
+  const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (!words.length) return true;
+  return words.every(word => DESC_WORDS.has(word) || NOUNS.has(word) || READ.has(lemma(word)) || DESC_WORDS.has(lemma(word)));
+}
+
+function annotationTexts(tool) {
+  const annotations = tool && tool.annotations;
+  if (!annotations || typeof annotations !== 'object') return [];
+  return [annotations.title, annotations.description].filter(value => typeof value === 'string' && value.trim());
+}
+
+function nameIsAllowlisted(tokens) {
+  if (!tokens.length) return false;
+  if (tokens.some(token => /\d/.test(token))) return false;
+  if (tokens.some(token => !READ.has(token) && !NOUNS.has(token))) return false;
+  const verbs = tokens.filter(token => READ.has(token) && !NOUNS.has(token));
+  return verbs.length === 1;
 }
 
 const IRREGULAR = Object.freeze({
@@ -280,14 +324,17 @@ function labelOne(entry, context) {
   if (identity.secret) {
     return blocked(identity.name, 'Tool name redacted because it matched a secret pattern.');
   }
-  if (identity.obscured) {
+  if (!identity.plain) {
     return blocked(identity.name, 'The tool name contained hidden or unusual characters, so it needs review and is not auto-allowable.');
   }
   const safeName = identity.name;
   const shown = publicName(safeName);
-  const tokens = tokenize(identity.cleaned || safeName);
+  const tokens = tokenizeName(safeName);
   const fromName = nameTier(tokens, context.roles);
-  const fromDescription = descriptionTier(entry.description);
+  const annotationBlob = annotationTexts(entry).join(' ');
+  const fromDescription = descriptionTier([entry.description, annotationBlob].filter(Boolean).join(' '));
+  const annotations = entry.annotations && typeof entry.annotations === 'object' ? entry.annotations : {};
+  const destructiveHint = annotations.destructiveHint === true;
   let tier = fromName;
   if (fromDescription) tier = maxTier(tier, fromDescription);
   let raised = false;
@@ -312,6 +359,11 @@ function labelOne(entry, context) {
     raised = true;
     reason = 'the catalog role is payment, so this tool is at least write and not auto-allowable.';
   }
+  if (destructiveHint) {
+    tier = 'destructive';
+    raised = true;
+    reason = 'the annotation destructiveHint is set, so this tool is destructive and not auto-allowable.';
+  }
   const secretName = tokens.some(token => SECRET_NAME.has(token));
   const credentialServer = context.roles.has('credential');
   const highReach = credentialServer || secretName;
@@ -333,18 +385,20 @@ function labelOne(entry, context) {
   if (raised && reason) parts.push(`Raised to ${tier} because ${reason}`);
   else if (tier === 'unknown') parts.push('Evidence is too weak to call it read.');
   if (highReachEvidence) parts.push(highReachEvidence);
-  const descWords = tokenize(entry.description || '').map(lemma);
-  const nameWords = tokens.map(lemma);
-  const dangerous = word => DESTRUCTIVE.has(word) || WRITE.has(word);
-  const unconfirmed = tier === 'read' && descWords.some(word => EXTRA_VERBS.has(word) && !dangerous(word) && !READ.has(word));
-  if (unconfirmed) parts.push('Description not confirmed read only.');
+  const nameOk = nameIsAllowlisted(tokens);
+  const descriptionOk = descriptionConfirmed(entry.description) && annotationTexts(entry).every(descriptionConfirmed);
+  const openWorld = annotations.openWorldHint === true;
   const autoAllowable = tier === 'read'
     && !highReach
-    && !identity.obscured
-    && nameWords.some(word => READ.has(word))
-    && !nameWords.some(dangerous)
-    && !descWords.some(dangerous)
-    && !unconfirmed;
+    && identity.plain
+    && safeName === String(entry.name || '').trim()
+    && nameOk
+    && descriptionOk
+    && !openWorld
+    && !destructiveHint
+    && !context.roles.has('payment');
+  if (!autoAllowable && tier === 'read' && identity.plain && !nameOk) parts.push('Name not fully recognized.');
+  if (!autoAllowable && tier === 'read' && !descriptionOk) parts.push('Description not confirmed read only.');
   return {
     name: safeName,
     action_tier: tier,
