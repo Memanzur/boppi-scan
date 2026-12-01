@@ -16,9 +16,9 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch } = require('./mcpCatalog');
+const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch, normalizeHost, isLoopbackHost } = require('./mcpCatalog');
 const { prepareToolName } = require('../engine/toolIdentity');
-const { installerPackage, commandStem, unwrapLaunch } = require('./discovery/secrets');
+const { installerPackage, commandStem, unwrapLaunch, isPackageSpec } = require('./discovery/secrets');
 
 const GRADE_RANK = Object.freeze({ substring: 1, allowlist: 2, observed: 3 });
 
@@ -124,8 +124,27 @@ function messageTool(toolName) {
 
 function expandHome(value, home) {
   if (typeof value !== 'string') return value;
-  if (value.startsWith('~/')) return path.join(home || os.homedir(), value.slice(2));
+  const root = home || os.homedir();
+  if (value === '~' || value === '~/' || value === '~\\') return root;
+  if (value.startsWith('~/') || value.startsWith('~\\')) return path.join(root, value.slice(2));
+  if (value === '$HOME' || value === '${HOME}') return root;
+  if (value.startsWith('$HOME/') || value.startsWith('$HOME\\')) return path.join(root, value.slice(6));
+  if (value.startsWith('${HOME}/') || value.startsWith('${HOME}\\')) return path.join(root, value.slice(7));
+  if (/^%USERPROFILE%$/i.test(value)) return root;
+  if (/^%USERPROFILE%[\\/]/i.test(value)) return path.join(root, value.replace(/^%USERPROFILE%[\\/]/i, ''));
   return value;
+}
+
+/** A directory argument. The word filesystem is not a directory. */
+function looksLikeDirectory(arg) {
+  if (typeof arg !== 'string') return false;
+  const value = arg.trim();
+  if (!value) return false;
+  if (value === '~' || value.startsWith('~/') || value.startsWith('~\\')) return true;
+  if (value === '$HOME' || value.startsWith('$HOME/') || value.startsWith('$HOME\\')) return true;
+  if (value === '${HOME}' || value.startsWith('${HOME}/') || value.startsWith('${HOME}\\')) return true;
+  if (/^%USERPROFILE%(\\|\/|$)/i.test(value)) return true;
+  return /^(\/|\\|[A-Za-z]:[\\/])/.test(value);
 }
 
 function isExistingDirectory(candidate) {
@@ -160,7 +179,10 @@ function identityTokens(name, server) {
   const tokens = [];
   if (typeof name === 'string' && name.trim()) tokens.push(name.trim());
   if (typeof server.command === 'string' && server.command.trim()) {
-    const base = server.command.trim().split(/[\\/]/).pop();
+    const raw = server.command.trim();
+    // @scope/pkg@1.2.3 used as the command is the package, not a filesystem path.
+    if (isPackageSpec(raw) || /^@[A-Za-z0-9_.-]+\//.test(raw)) tokens.push(raw);
+    const base = raw.split(/[\\/]/).pop();
     if (base && !/^(?:npx|npm|uvx|uv|pip|pipx|docker|podman|node|python|python3|bunx|deno)$/i.test(base)) tokens.push(base);
   }
   const args = Array.isArray(server.args) ? server.args : [];
@@ -179,11 +201,36 @@ function identityTokens(name, server) {
   return tokens;
 }
 
+function canonicalPath(candidate) {
+  try { return fs.realpathSync(candidate); } catch (_) { return path.resolve(candidate); }
+}
+
+/**
+ * Windows path spelling, independent of this computer's OS.
+ * Strip a device prefix, map a localhost admin share to a drive, then
+ * path.win32.normalize (slashes, dot segments).
+ */
+function normalizeWindowsPath(value) {
+  let text = String(value).trim();
+  text = text.replace(/^(?:\\\\[?.]\\|\/\/[?.]\/)/, '');
+  const share = text.match(/^(?:\\\\|\/\/)(localhost|127\.0\.0\.1)[\\/]([A-Za-z])\$(?:([\\/].*)?)?$/i);
+  if (share) {
+    const rest = share[3] && share[3] !== '\\' && share[3] !== '/' ? share[3] : '\\';
+    text = `${share[2]}:${rest}`;
+  }
+  return path.win32.normalize(text).replace(/\\/g, '/');
+}
+
 function pathScope(arg, home) {
-  const expanded = path.resolve(expandHome(arg, home));
-  const homeResolved = path.resolve(home || os.homedir());
-  if (arg === '/' || arg === '\\' || /^[A-Za-z]:\\?$/.test(arg) || expanded === path.resolve('/')) return 'root';
-  if (arg === '~' || arg === '~/' || expanded === homeResolved) return 'home';
+  const value = String(arg).trim();
+  const root = home || os.homedir();
+  if (value === '~' || value === '~/' || value === '~\\') return 'home';
+  if (value === '$HOME' || value === '${HOME}' || /^%USERPROFILE%$/i.test(value)) return 'home';
+  const normalized = normalizeWindowsPath(value);
+  if (normalized === '/' || /^[A-Za-z]:\/$/.test(normalized)) return 'root';
+  const expanded = canonicalPath(expandHome(value, root));
+  if (expanded === canonicalPath('/')) return 'root';
+  if (expanded === canonicalPath(root)) return 'home';
   return 'scoped';
 }
 
@@ -209,9 +256,9 @@ function remoteHost(server) {
   let url;
   try { url = new URL(raw.trim()); } catch (_) { return null; }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
-  return url.host || null;
+  const host = normalizeHost(url.hostname);
+  if (!host || isLoopbackHost(host)) return null;
+  return host;
 }
 
 /**
@@ -307,10 +354,12 @@ function inferCapabilities(name, server, options = {}) {
   let filesystemScope = null;
   const scopeRank = { scoped: 1, home: 2, root: 3 };
   for (const arg of args) {
-    if (!/^(\/|~\/|[A-Za-z]:[\\/])/.test(arg)) continue;
+    if (!looksLikeDirectory(arg)) continue;
     const scope = pathScope(arg, home);
     if (!filesystemScope || scopeRank[scope] > scopeRank[filesystemScope]) filesystemScope = scope;
-    if (isExistingDirectory(expandHome(arg, home))) filesystemPaths.push(arg);
+    // Root, a drive root, and home are broad from the spelling, even when that
+    // path does not exist on this computer. A symlink is resolved before the check.
+    if (scope === 'root' || scope === 'home' || isExistingDirectory(expandHome(arg, home))) filesystemPaths.push(arg);
   }
   if (filesystemPaths.length) {
     grant(['filesystem_access'], 'observed', 'directory arguments', `${filesystemPaths.length} director${filesystemPaths.length === 1 ? 'y' : 'ies'}`);

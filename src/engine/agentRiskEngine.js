@@ -1,10 +1,11 @@
 /** Boppi Agent Security explainable risk engine. */
 (function (root, factory) {
   const models = typeof require === 'function' ? require('./models') : (typeof globalThis !== 'undefined' ? globalThis.BoppiAgentSecurityModels : null);
-  const api = factory(models);
+  const hosts = typeof require === 'function' ? require('../cli/mcpCatalog') : null;
+  const api = factory(models, hosts);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.BoppiAgentRiskEngine = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (models) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (models, hosts) {
   'use strict';
   const SEVERITY_POINTS = Object.freeze({ critical: 70, high: 45, medium: 16, low: 6 });
   const THRESHOLDS = Object.freeze({ critical: 75, high: 50, medium: 25 });
@@ -31,8 +32,9 @@
     let url;
     try { url = new URL(raw.includes('://') ? raw.trim() : `https://${raw.trim()}`); } catch (_) { return null; }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
+    const host = hosts ? hosts.normalizeHost(url.hostname) : url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const loopback = hosts ? hosts.isLoopbackHost(host) : (host === 'localhost' || host === '127.0.0.1' || host === '::1');
+    if (!host || loopback) return null;
     return host;
   }
   function has(set, ...values) { return values.some(v => set.has(v)); }

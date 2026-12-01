@@ -107,14 +107,26 @@ function runCli(args, home) {
     const exported = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     const realHome = fs.realpathSync(home);
     fs.rmSync(root, { recursive: true, force: true });
-    const normalize = (text) => String(text).split(realHome).join('HOME').split(home).join('HOME').split(dirName).join('DIR');
+    const normalize = (text) => String(text)
+      .split(realHome).join('HOME')
+      .split(home).join('HOME')
+      .replaceAll(`${path.sep}${dirName}${path.sep}`, `${path.sep}DIR${path.sep}`)
+      .replaceAll(`${path.sep}${dirName}`, `${path.sep}DIR`);
     const risks = (exported.securityReport && exported.securityReport.risks || []).map(risk => normalize(`${risk.severity}|${risk.templateId}|${risk.sentence}|${risk.fix || ''}`));
     const paths = (exported.exposurePaths || []).map(item => normalize(`${item.severity}|${item.templateId}|${(item.nodes || []).map(node => `${node.entityType}:${node.label}`).join('>')}`));
     return { code: result.code, risks, paths };
   }
   const places = ['aaa', 'mmm', 'zzz', 'omega'].map(ranked);
   ok('each location scan exits 0 and ranks at least one risk', places.every(item => item.code === 0 && item.risks.length > 0));
-  ok('top risks stay the same when the config directory changes', places.every(item => JSON.stringify(item.risks) === JSON.stringify(places[0].risks) && JSON.stringify(item.paths) === JSON.stringify(places[0].paths)));
+  const sameRank = places.every(item => JSON.stringify(item.risks) === JSON.stringify(places[0].risks) && JSON.stringify(item.paths) === JSON.stringify(places[0].paths));
+  if (!sameRank) {
+    places.forEach((item, index) => {
+      console.log(`rank ${['aaa', 'mmm', 'zzz', 'omega'][index]}`);
+      console.log(item.risks.join('\n'));
+      console.log(item.paths.join('\n'));
+    });
+  }
+  ok('top risks stay the same when the config directory changes', sameRank);
   const order = { critical: 4, high: 3, medium: 2, low: 1 };
   ok('top risks are ordered by severity', places[0].risks.every((risk, index, list) => index === 0 || order[risk.split('|')[0]] <= order[list[index - 1].split('|')[0]]));
 })();

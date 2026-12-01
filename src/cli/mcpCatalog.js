@@ -1,13 +1,15 @@
 /**
  * Public MCP server catalog. Entries and citations live in mcpCatalog.json.
  * Identity matching normalizes package specs: registry and scope prefixes,
- * version suffixes (@latest, @1.2.3, ==1.2.3), and image tags. Hyphenated
+ * version suffixes (@latest, @1.2.3, @v1.2.3, ==1.2.3), and image tags
+ * (:latest, :1.2.3, :v1.2.3). A scoped spec keeps its scope. Hyphenated
  * names then drop the MCP affixes mcp-server-, server-, -mcp-server, -mcp,
  * and -server, so brave-search and 1password-mcp resolve to a catalog row.
  * A hyphenated lookalike such as research-notes or github-stars-cache does
  * not, because those leftover words are not affixes.
  */
 'use strict';
+const net = require('net');
 const CATALOG = require('./mcpCatalog.json');
 
 const ROLE_CAPABILITIES = Object.freeze({
@@ -69,9 +71,10 @@ function capabilitiesForRole(role) {
 function stripVersion(value) {
   let text = String(value).trim();
   text = text.replace(/==[^\s]+$/, '');
+  // Dist-tags and numeric versions. Optional leading v. The scope in @scope/pkg stays.
   text = text.replace(/@(?:latest|next|canary)$/i, '');
-  text = text.replace(/@[0-9][A-Za-z0-9._+-]*$/, '');
-  if (!text.includes('://')) text = text.replace(/:(?:latest|[0-9][\w.-]*)$/i, '');
+  text = text.replace(/@v?[0-9][A-Za-z0-9._+-]*$/i, '');
+  if (!text.includes('://')) text = text.replace(/:(?:latest|v?[0-9][\w.-]*)$/i, '');
   return text;
 }
 
@@ -155,13 +158,40 @@ function matchIdentity(token) {
   return { entry: hit.entry, key: hit.key, capabilities: capabilitiesForEntry(hit.entry), role: hit.entry.role };
 }
 
+const LOOPBACK = new net.BlockList();
+LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
+LOOPBACK.addAddress('::1', 'ipv6');
+
+/**
+ * One host normalization. Lowercase, drop a numeric port first, then drop every
+ * trailing dot. Idempotent. Callers pass URL.hostname so the port is already gone.
+ */
+function normalizeHost(host) {
+  if (host == null) return '';
+  let key = String(host).trim().toLowerCase();
+  if (key.startsWith('[') && key.includes(']')) key = key.slice(1, key.indexOf(']'));
+  else if (/^[^\s:]+:\d+$/.test(key)) key = key.replace(/:\d+$/, '');
+  return key.replace(/\.+$/, '');
+}
+
+/** 127.0.0.0/8, ::1, IPv4-mapped 127/8, localhost, and *.localhost. Nothing else. */
+function isLoopbackHost(host) {
+  const name = normalizeHost(host);
+  if (!name) return false;
+  if (name === 'localhost' || name.endsWith('.localhost')) return true;
+  const kind = net.isIP(name);
+  if (kind === 4) return LOOPBACK.check(name, 'ipv4');
+  if (kind === 6) return LOOPBACK.check(name, 'ipv6');
+  return false;
+}
+
 function matchHost(host) {
   if (!host) return null;
-  const entry = byHost.get(String(host).toLowerCase());
+  const entry = byHost.get(host);
   if (!entry) return null;
   return { entry, key: host, capabilities: capabilitiesForEntry(entry), role: entry.role };
 }
 
 module.exports = {
-  CATALOG, ROLE_CAPABILITIES, DATA_SOURCE_ROLES, REMOTE_WRITE_ROLES, capabilitiesForRole, derivedKeys, matchIdentity, matchHost, exactPackageMatch,
+  CATALOG, ROLE_CAPABILITIES, DATA_SOURCE_ROLES, REMOTE_WRITE_ROLES, capabilitiesForRole, derivedKeys, matchIdentity, matchHost, normalizeHost, isLoopbackHost, exactPackageMatch,
 };
