@@ -6,6 +6,9 @@
 - Unknown is shown as "needs review" in the HTML report and the push payload (`action_tier_label`). That label is not styled as a safe or read tool. A credential or secrets tool is marked `high_reach`. A high reach tool is not auto-allowable, even when the tier is read. The word `key` matches only as its own word.
 - A tool name is labeled by its most dangerous verb, including inflected description words. A payment server raises a read-named tool to at least write. Secret-shaped tool names are redacted before they reach a report.
 - Auto-allow is an allowlist. A tier of read requires every string on the tool, including unknown fields, arrays, and nested objects. A non-string description, a custom prototype, or text past a size limit is needs review unless a stronger verb is visible. query and sql are not read. A database server is never auto-allowable. download is write.
+- A package version such as `1.2.3` or `latest` still matches the catalog entry, including `@scope/pkg@latest` when that spec is the command.
+- Official hosted MCP servers for Sentry, Figma, Supabase, Google Drive, and Firecrawl are recognized as those systems. MongoDB, Microsoft Postgres, the sqlite npm package, and the 1Password command are catalog entries with a source note.
+- A broad file finding uses the directory argument. Root and the home directory are broad. A project directory is not. The word filesystem is not a broad grant.
 
 ## 0.5.0
 

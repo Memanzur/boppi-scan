@@ -12,7 +12,7 @@ A critical rule still composes capabilities across servers. Each leg has to be o
 
 Normalization strips registry prefixes (`ghcr.io/`, `docker.io/`), npm scopes, and version suffixes (`@latest`, `@1.2.3`, `==1.2.3`, image tags). It then removes the affixes `mcp-server-`, `server-`, `-mcp-server`, `-mcp`, and `-server`. `brave-search`, `@brave/brave-search-mcp-server@latest`, and `1password-mcp@1.2.3` resolve. `research-notes` does not, because `search` is not its own hyphen token. `github-stars-cache` does not, because `stars` and `cache` are not affixes.
 
-The catalog has one row per public server, with a citation to the official servers repo, the archived servers repo, a vendor README, or the MCP registry record that was fetched on 2026-11-19. Roles cover command servers (`mcp-server-commands`), Kubernetes (`kubernetes-mcp-server`, pod exec and kubeconfig), databases (sqlite, postgres, redis, mongodb, mysql, mssql), SaaS data (Notion, Slack, Drive, GitHub repos, Linear, Jira, Confluence), Stripe as payments and production, password managers, browser automation, and Desktop Commander as shell plus filesystem. Official hosts include `mcp.notion.com`, `mcp.slack.com`, `mcp.stripe.com`, `mcp.atlassian.com`, and `api.githubcopilot.com`.
+The catalog has one row per public server, with a citation to the official servers repo, the archived servers repo, a vendor README, or the MCP registry record that was fetched on 2026-11-19. Roles cover command servers (`mcp-server-commands`), Kubernetes (`kubernetes-mcp-server`, pod exec and kubeconfig), databases (sqlite, postgres, redis, mongodb, mysql, mssql), SaaS data (Notion, Slack, Drive, GitHub repos, Linear, Jira, Confluence), Stripe as payments and production, password managers, browser automation, and Desktop Commander as shell plus filesystem. Official hosts include `mcp.notion.com`, `mcp.slack.com`, `mcp.stripe.com`, `mcp.atlassian.com`, `api.githubcopilot.com`, `mcp.sentry.dev`, `mcp.figma.com`, `mcp.supabase.com`, `drivemcp.googleapis.com`, and `mcp.firecrawl.dev`. A version suffix (`@1.2.3`, `@latest`, `@v1.2.3`, `==1.2.3`, or an image tag) still matches the package, including when `@scope/pkg@latest` is the command. A broad file finding uses the directory argument: `/` or a drive root, or the home directory written as `~`, `~/`, `$HOME`, `${HOME}`, or `%USERPROFILE%`. A project directory is scoped. The word filesystem does not make a grant broad.
 
 Anything the catalog does not claim, including `price-fetch` and the argument text `shell,read_secrets,send_slack`, stays grade `substring` at confidence 0.35. That is under the 0.40 bar for critical, high, and medium rules. A loopback URL is not network access.
 
@@ -114,3 +114,19 @@ Scored once on 2026-11-24 against the beta detection engine. No rule was edited 
 | 1.000 (47/47) | 0.979 (47/48) | 0.979 (47/48) | 0.923 (24/26) | 1.000 (24/24) | 0.947 (18/19) | 0.900 (18/20) | 1.000 (36/36) | 1.000 (36/36) | 6.06 ms |
 
 Critical recall is above the 0.80 release bar. One critical home was not predicted critical. That label was left as written.
+
+## Sealed held-out v3
+
+`test/heldout-v3/` is a third sealed set. It was labeled from its rubric on 2026-12-01, before the harness ran, and it was scored once after the version suffix, catalog, hosted vendor, and directory scope fixes. It is not part of `npm test`. The 105 case set from the earlier held-out pull request was already used to choose rules, so numbers on that set after this work are contaminated. v3 was not used to edit a rule or a label.
+
+The set has 60 homes: 32 critical, 4 high, 10 medium, and 14 none. Sources are the public install lines in `test/heldout-v3/RUBRIC.md`.
+
+### First result
+
+Scored once on 2026-12-01. Low has no labeled homes and no predictions. p95 is the scan of one home on this computer.
+
+| Critical precision | Critical recall | Combo recall | High precision | High recall | Medium precision | Medium recall | None precision | None recall | p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.000 (32/32) | 1.000 (32/32) | 1.000 (32/32) | 0.800 (4/5) | 1.000 (4/4) | 1.000 (10/10) | 1.000 (10/10) | 1.000 (13/13) | 0.929 (13/14) | 7.43 ms |
+
+Critical precision and recall are above the 0.80 bar. One home labeled none was predicted at a higher severity. That label was left as written.

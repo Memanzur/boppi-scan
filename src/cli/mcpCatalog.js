@@ -1,7 +1,8 @@
 /**
  * Public MCP server catalog. Entries and citations live in mcpCatalog.json.
  * Identity matching normalizes package specs: registry and scope prefixes,
- * version suffixes (@latest, @1.2.3, ==1.2.3), and image tags. Hyphenated
+ * version suffixes (@latest, @1.2.3, @v1.2.3, ==1.2.3), and image tags
+ * (:latest, :1.2.3, :v1.2.3). A scoped spec keeps its scope. Hyphenated
  * names then drop the MCP affixes mcp-server-, server-, -mcp-server, -mcp,
  * and -server, so brave-search and 1password-mcp resolve to a catalog row.
  * A hyphenated lookalike such as research-notes or github-stars-cache does
@@ -69,9 +70,10 @@ function capabilitiesForRole(role) {
 function stripVersion(value) {
   let text = String(value).trim();
   text = text.replace(/==[^\s]+$/, '');
+  // Dist-tags and numeric versions. Optional leading v. The scope in @scope/pkg stays.
   text = text.replace(/@(?:latest|next|canary)$/i, '');
-  text = text.replace(/@[0-9][A-Za-z0-9._+-]*$/, '');
-  if (!text.includes('://')) text = text.replace(/:(?:latest|[0-9][\w.-]*)$/i, '');
+  text = text.replace(/@v?[0-9][A-Za-z0-9._+-]*$/i, '');
+  if (!text.includes('://')) text = text.replace(/:(?:latest|v?[0-9][\w.-]*)$/i, '');
   return text;
 }
 

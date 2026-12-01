@@ -16,6 +16,7 @@ const SUITES = [
   'verify-overlay.js',
   'verify-push.js',
   'verify-clients.js',
+  'verify-detection-misses.js',
   'verify-security-report.js',
   'verify-first-run.js',
   'verify-watch.js',

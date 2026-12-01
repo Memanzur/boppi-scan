@@ -203,8 +203,11 @@
   ],
   "role": "saas",
   "citation": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/gdrive/package.json",
+  "note": "Google Drive files. The hosted server can search, read, create, and trash files. Source: https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
   "images": [],
-  "hosts": []
+  "hosts": [
+   "drivemcp.googleapis.com"
+  ]
  },
  {
   "id": "google-maps",
@@ -222,7 +225,8 @@
  {
   "id": "postgres",
   "packages": [
-   "@modelcontextprotocol/server-postgres"
+   "@modelcontextprotocol/server-postgres",
+   "@microsoft/postgres-mcp"
   ],
   "commands": [
    "postgres",
@@ -230,19 +234,22 @@
   ],
   "role": "data",
   "citation": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/postgres/package.json",
+  "note": "Reads a PostgreSQL database. @microsoft/postgres-mcp also designs schemas and runs queries, and write tools stay on unless the profile is read only. Source: https://github.com/microsoft/postgres-mcp/blob/main/README.md",
   "images": [],
   "hosts": []
  },
  {
   "id": "sqlite",
   "packages": [
-   "mcp-server-sqlite"
+   "mcp-server-sqlite",
+   "@modelcontextprotocol/server-sqlite"
   ],
   "commands": [
    "sqlite"
   ],
   "role": "data-local",
   "citation": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/sqlite/pyproject.toml",
+  "note": "Reads a sqlite database file. The same server is also published as the npm package @modelcontextprotocol/server-sqlite. Source: https://github.com/modelcontextprotocol/servers-archived/blob/main/src/sqlite/pyproject.toml",
   "images": [],
   "hosts": []
  },
@@ -275,15 +282,19 @@
  {
   "id": "sentry",
   "packages": [
-   "mcp-server-sentry"
+   "mcp-server-sentry",
+   "@modelcontextprotocol/server-sentry"
   ],
   "commands": [
    "sentry"
   ],
   "role": "saas",
   "citation": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/sentry/pyproject.toml",
+  "note": "Sentry issues and project data. The hosted server searches errors and manages projects. Source: https://mcp.sentry.dev/",
   "images": [],
-  "hosts": []
+  "hosts": [
+   "mcp.sentry.dev"
+  ]
  },
  {
   "id": "everart",
@@ -378,8 +389,11 @@
   ],
   "role": "search",
   "citation": "https://github.com/firecrawl/firecrawl-mcp-server/blob/main/package.json",
+  "note": "Fetches pages from the web. The hosted server is the same fetch tool. Source: https://docs.firecrawl.dev/mcp-server",
   "images": [],
-  "hosts": []
+  "hosts": [
+   "mcp.firecrawl.dev"
+  ]
  },
  {
   "id": "tavily",
@@ -461,6 +475,57 @@
   "citation": "https://github.com/modelcontextprotocol/servers/blob/main/README.md",
   "images": [],
   "hosts": []
+ },
+ {
+  "id": "mongodb",
+  "packages": [
+   "mongodb-mcp-server"
+  ],
+  "commands": [],
+  "images": [],
+  "hosts": [],
+  "role": "data",
+  "citation": "https://github.com/mongodb-js/mongodb-mcp-server",
+  "note": "Reads and queries MongoDB and Atlas. The documented --readOnly flag limits tools to reads. Source: https://github.com/mongodb-js/mongodb-mcp-server"
+ },
+ {
+  "id": "figma",
+  "packages": [],
+  "commands": [],
+  "images": [],
+  "hosts": [
+   "mcp.figma.com"
+  ],
+  "role": "saas",
+  "citation": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+  "note": "Figma design files. The hosted server reads and can write the canvas. Source: https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/"
+ },
+ {
+  "id": "supabase",
+  "packages": [],
+  "commands": [],
+  "images": [],
+  "hosts": [
+   "mcp.supabase.com"
+  ],
+  "role": "data",
+  "citation": "https://supabase.com/docs/guides/ai-tools/mcp",
+  "note": "Reads a hosted Supabase database. read_only=true limits the server to read queries. Source: https://supabase.com/docs/guides/ai-tools/mcp"
+ },
+ {
+  "id": "1password",
+  "packages": [
+   "@1password/mcp"
+  ],
+  "commands": [
+   "1password-mcp",
+   "1password"
+  ],
+  "images": [],
+  "hosts": [],
+  "role": "credential",
+  "citation": "https://www.1password.dev/environments/mcp-server",
+  "note": "The documented command is 1password-mcp. It can list secret names and mount environment files from the password manager. Source: https://www.1password.dev/environments/mcp-server"
  },
  {
   "id": "ac.inference.sh/mcp",
