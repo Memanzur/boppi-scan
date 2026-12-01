@@ -112,6 +112,20 @@ const sentryDot = infer('remote', { url: 'https://mcp.sentry.dev./mcp' });
 ok('a trailing dot on Sentry still matches the catalog', allow(sentryDot, 'sensitive_read') && sentryDot.inferences.some(item => item.grade === 'allowlist' && item.label === 'sentry'));
 const supabaseDot = infer('remote', { url: 'https://mcp.supabase.com./mcp?read_only=true' });
 ok('a trailing dot on Supabase still matches the catalog', allow(supabaseDot, 'sensitive_read') && supabaseDot.inferences.some(item => item.grade === 'allowlist' && item.label === 'supabase'));
+const sentryDots = infer('remote', { url: 'https://mcp.sentry.dev.../mcp' });
+ok('every trailing dot on Sentry still matches the catalog', allow(sentryDots, 'sensitive_read') && sentryDots.inferences.some(item => item.grade === 'allowlist' && item.label === 'sentry'));
+const mapped = infer('remote', { url: 'http://[::ffff:127.0.0.1]/mcp' });
+ok('an IPv4-mapped loopback is not network', !mapped.capabilities.includes('network_access'));
+const mappedHex = infer('remote', { url: 'http://[::ffff:7f00:1]/mcp' });
+ok('an IPv4-mapped loopback in hex is not network', !mappedHex.capabilities.includes('network_access'));
+const loopRange = infer('remote', { url: 'http://127.0.0.2/mcp' });
+ok('any address in 127.0.0.0/8 is not network', !loopRange.capabilities.includes('network_access'));
+const localName = infer('remote', { url: 'https://foo.localhost/mcp' });
+ok('a localhost subdomain is not network', !localName.capabilities.includes('network_access'));
+const publicV6 = infer('remote', { url: 'http://[2001:db8::1]/mcp' });
+ok('a public IPv6 address stays network', publicV6.capabilityGrades.network_access === 'observed' && !publicV6.capabilities.includes('sensitive_read'));
+const publicV4 = infer('remote', { url: 'http://8.8.8.8/mcp' });
+ok('a public IPv4 address stays network', publicV4.capabilityGrades.network_access === 'observed');
 
 console.log('\nDirectory scope');
 const root = rulesFor({ files: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem@0.6.2', '/'] } });
@@ -144,6 +158,12 @@ const driveRoot = rulesFor({ tool: { command: 'node', args: ['server.js', 'C:\\'
 ok('a Windows drive root is broad even when that path is not on this computer', driveRoot.has('AE-006'));
 const driveSlash = rulesFor({ tool: { command: 'node', args: ['server.js', 'C:/'] } });
 ok('C:/ is a broad file finding on this computer', driveSlash.has('AE-006'));
+for (const spelling of ['C:\\.', 'C:/.', 'C:/./', 'C:\\\\', 'C://', '\\\\?\\C:\\', '\\\\.\\C:\\', '//?/C:/', '//./C:/', '\\\\localhost\\C$', '\\\\127.0.0.1\\C$']) {
+  const found = rulesFor({ tool: { command: 'node', args: ['server.js', spelling] } });
+  ok(`drive root ${JSON.stringify(spelling)} is broad`, found.has('AE-006'));
+}
+const driveSubdir = rulesFor({ tool: { command: 'node', args: ['server.js', 'C:/Windows'] } });
+ok('a drive path below the root is not broad when it does not exist', !driveSubdir.has('AE-006'));
 
 fs.rmSync(home, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

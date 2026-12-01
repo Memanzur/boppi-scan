@@ -9,7 +9,7 @@
 - A package version such as `1.2.3` or `latest` still matches the catalog entry, including `@scope/pkg@latest` when that spec is the command.
 - Official hosted MCP servers for Sentry, Figma, Supabase, Google Drive, and Firecrawl are recognized as those systems. MongoDB, Microsoft Postgres, the sqlite npm package, and the 1Password command are catalog entries with a source note.
 - A broad file finding uses the directory argument. Root and the home directory are broad. A project directory is not. The word filesystem is not a broad grant.
-- An official hosted name still matches when the URL has a non-default port or one trailing dot. A number or boolean description, or a tool object with a null prototype, stays needs review. A symlink to the root is a broad file grant. A Windows drive root is broad even when that path is not on this computer.
+- An official hosted name still matches when the URL has a non-default port or trailing dots. Loopback is any address in 127.0.0.0/8, ::1, an IPv4-mapped form of that range, or a localhost name. A number or boolean description, or a tool object with a null prototype, stays needs review. Schema values such as example and minimum may be numbers. A symlink to the root is a broad file grant. A Windows drive root is broad from the path spelling, including a dot segment, a device prefix, or a localhost admin share, even when that path is not on this computer.
 
 ## 0.5.0
 

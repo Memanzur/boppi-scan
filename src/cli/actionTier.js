@@ -197,7 +197,8 @@ const TOOL_KEYS = new Set([
   'name', 'id', 'annotations', 'inputSchema', 'input_schema', 'outputSchema', 'output_schema',
   'readOnly', 'schema_truncated', 'description_truncated', 'text_untrusted',
 ]);
-const STRING_FIELDS = new Set(['description', 'title', 'summary', '$comment', 'example']);
+/** Prose that must be a plain string. Schema value keywords are data, not prose. */
+const STRING_FIELDS = new Set(['description', 'title', 'summary', '$comment']);
 
 function identifierOk(value) {
   const tokens = tokenizeName(value);

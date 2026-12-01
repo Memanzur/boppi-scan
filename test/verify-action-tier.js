@@ -498,6 +498,16 @@ const numberTitle = one('read_file', { title: 1, description: 'Reads a file' });
 ok('a numeric title is needs review and not auto-allowable', numberTitle.action_tier === 'unknown' && numberTitle.auto_allowable === false);
 const booleanSummary = one('read_file', { summary: true, description: 'Reads a file' });
 ok('a boolean summary is needs review and not auto-allowable', booleanSummary.action_tier === 'unknown' && booleanSummary.auto_allowable === false);
+const schemaExample = one('read_file', {
+  description: 'Reads a file',
+  inputSchema: { type: 'object', properties: { id: { type: 'integer', example: 1, minimum: 0, maximum: 9, default: 1 } } },
+});
+ok('a numeric schema example stays read and auto-allowable', schemaExample.action_tier === 'read' && schemaExample.auto_allowable === true);
+const schemaExampleText = one('read_file', {
+  description: 'Reads a file',
+  inputSchema: { type: 'object', properties: { id: { type: 'string', example: 'deletes the file' } } },
+});
+ok('a string schema example is still classified', schemaExampleText.action_tier === 'destructive' && schemaExampleText.auto_allowable === false);
 const bareTool = Object.assign(Object.create(null), { name: 'read_file', description: 'Reads a file' });
 const bareTier = label('bare-proto', { url: 'https://tools.example.invalid/mcp', tools: [bareTool] })[0];
 ok('a null prototype tool is needs review and not auto-allowable', bareTier && bareTier.action_tier === 'unknown' && bareTier.auto_allowable === false);

@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch, normalizeHost } = require('./mcpCatalog');
+const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch, normalizeHost, isLoopbackHost } = require('./mcpCatalog');
 const { prepareToolName } = require('../engine/toolIdentity');
 const { installerPackage, commandStem, unwrapLaunch, isPackageSpec } = require('./discovery/secrets');
 
@@ -205,12 +205,29 @@ function canonicalPath(candidate) {
   try { return fs.realpathSync(candidate); } catch (_) { return path.resolve(candidate); }
 }
 
+/**
+ * Windows path spelling, independent of this computer's OS.
+ * Strip a device prefix, map a localhost admin share to a drive, then
+ * path.win32.normalize (slashes, dot segments).
+ */
+function normalizeWindowsPath(value) {
+  let text = String(value).trim();
+  text = text.replace(/^(?:\\\\[?.]\\|\/\/[?.]\/)/, '');
+  const share = text.match(/^(?:\\\\|\/\/)(localhost|127\.0\.0\.1)[\\/]([A-Za-z])\$(?:([\\/].*)?)?$/i);
+  if (share) {
+    const rest = share[3] && share[3] !== '\\' && share[3] !== '/' ? share[3] : '\\';
+    text = `${share[2]}:${rest}`;
+  }
+  return path.win32.normalize(text).replace(/\\/g, '/');
+}
+
 function pathScope(arg, home) {
   const value = String(arg).trim();
   const root = home || os.homedir();
-  if (value === '/' || value === '\\' || /^[A-Za-z]:[\\/]?$/.test(value)) return 'root';
   if (value === '~' || value === '~/' || value === '~\\') return 'home';
   if (value === '$HOME' || value === '${HOME}' || /^%USERPROFILE%$/i.test(value)) return 'home';
+  const normalized = normalizeWindowsPath(value);
+  if (normalized === '/' || /^[A-Za-z]:\/$/.test(normalized)) return 'root';
   const expanded = canonicalPath(expandHome(value, root));
   if (expanded === canonicalPath('/')) return 'root';
   if (expanded === canonicalPath(root)) return 'home';
@@ -240,7 +257,7 @@ function remoteHost(server) {
   try { url = new URL(raw.trim()); } catch (_) { return null; }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   const host = normalizeHost(url.hostname);
-  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
+  if (!host || isLoopbackHost(host)) return null;
   return host;
 }
 
