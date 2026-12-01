@@ -347,7 +347,7 @@ function technicalHtml(report) {
   const toolTierCell = server => {
     const tools = Array.isArray(server.tools) ? server.tools : [];
     if (!tools.length) return '<span class="muted">No declared tools</span>';
-    return tools.map(tool => `<div class="tool-tier"><b>${esc(tool.name)}</b> <span class="${tierClass(tool)}">${esc(tierText(tool))}</span>${tool.high_reach ? ' <span class="tier tier-reach">high reach</span>' : ''}</div><div class="muted small">${esc(tool.action_tier_evidence || '')}</div>`).join('');
+    return tools.map(tool => `<div class="tool-tier"><b>${esc(tool.name)}</b> <span class="${tierClass(tool)}">${esc(tierText(tool))}</span>${tool.high_reach ? ' <span class="tier tier-reach">high reach</span>' : ''}${tool.auto_allowable === true ? '' : ' <span class="not-allowable">not auto-allowable</span>'}</div><div class="muted small">${esc(tool.action_tier_evidence || '')}</div>`).join('');
   };
   const serverRows = inventory.mcpServers.map(server => {
     const agent = inventory.agents.find(candidate => candidate.id === server.agentId);
@@ -379,7 +379,7 @@ function technicalHtml(report) {
   </div>
 
   <h2>Discovered MCP servers and capabilities</h2>
-  <p class="tech-meta">Each tool has an action tier of read, write, destructive, or unknown, written out in words. Unknown is shown as needs review. Unknown and destructive are not auto-allowable. A credential or secrets tool with no action verb stays needs review and is marked high reach. A server that runs on this computer can raise a tier. The tier is potential reach. It does not block the tool, and the scan does not start the server command to decide it.</p>
+  <p class="tech-meta">Each tool has an action tier of read, write, destructive, or unknown, written out in words. Unknown is shown as needs review. Unknown and destructive are not auto-allowable. A high reach tool is not auto-allowable, even when the tier is read. A server that runs on this computer can raise a tier. The tier is potential reach. It does not block the tool, and the scan does not start the server command to decide it.</p>
   <div class="table-scroll"><table>
     <thead><tr><th>Server</th><th>Agent</th><th>Supported capabilities</th><th>Tool action tiers</th></tr></thead>
     <tbody>${serverRows || '<tr><td colspan="4" class="muted">No supported MCP servers were found in the examined files.</td></tr>'}</tbody>
@@ -488,6 +488,7 @@ function renderHtml(report) {
   .tier-destructive { background:#ffedd5; color:#9a3412; }
   .tier-review { background:#f5f0e6; color:#44403c; border-color:#a8a29e; }
   .tier-reach { background:#fff7ed; color:#9a3412; border-color:#fdba74; }
+  .not-allowable { font-weight:700; color:#44403c; }
   .tool-tier { margin-top:4px; }
   .sev { display:inline-block; font-size:12px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; padding:3px 8px; border-radius:999px; }
   .sev-critical { background:var(--crit-bg); color:var(--crit); } .sev-high { background:var(--high-bg); color:var(--high); }

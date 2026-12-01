@@ -302,8 +302,8 @@
           metadata.actionTier = labeled.action_tier;
           metadata.actionTierLabel = labeled.action_tier === 'unknown' ? 'needs review' : (labeled.action_tier_label || labeled.action_tier);
           metadata.actionTierEvidence = typeof labeled.action_tier_evidence === 'string' ? labeled.action_tier_evidence : '';
-          metadata.autoAllowable = labeled.action_tier === 'read' && labeled.auto_allowable === true;
-          metadata.highReach = labeled.action_tier === 'unknown' && labeled.high_reach === true;
+          metadata.autoAllowable = labeled.action_tier === 'read' && labeled.auto_allowable === true && labeled.high_reach !== true;
+          metadata.highReach = labeled.high_reach === true;
         }
         const tool = derivedNode(builder, 'tool', server.id, toolName.toLowerCase(), 'tool', toolName, server, metadata);
         builder.addEdge(serverNode, tool, 'mcp_exposes_tool', server);

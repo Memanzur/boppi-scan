@@ -91,9 +91,10 @@
     return null;
   }
 
-  /** Unknown and destructive are never auto-allowable. Write stays off until a policy opts in. Only read can be. */
+  /** Unknown, destructive, and high reach are never auto-allowable. Write stays off until a policy opts in. Only read without high reach can be. */
   function toolIsAutoAllowable(node) {
     if (toolTier(node) !== 'read') return false;
+    if (node.metadata && node.metadata.highReach === true) return false;
     return !!(node.metadata && node.metadata.autoAllowable === true);
   }
 

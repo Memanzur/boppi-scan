@@ -24,7 +24,7 @@ const { matchIdentity } = require('./mcpCatalog');
 const TIERS = Object.freeze(['read', 'write', 'destructive', 'unknown']);
 const TIER_LABEL = Object.freeze({ read: 'read', write: 'write', destructive: 'destructive', unknown: 'needs review' });
 const RANK = Object.freeze({ read: 1, write: 2, destructive: 3 });
-const SECRET_NAME = new Set(['secret', 'secrets', 'credential', 'credentials', 'password', 'passwords', 'vault', 'keychain', 'keyring']);
+const SECRET_NAME = new Set(['secret', 'secrets', 'credential', 'credentials', 'password', 'passwords', 'vault', 'keychain', 'keyring', 'key']);
 /** Future policy must not auto-allow these. Write is also withheld until a policy says otherwise. */
 const NOT_AUTO_ALLOWABLE = Object.freeze(['unknown', 'destructive']);
 /** Live inspect is not implemented. Labeling never launches a configured server. */
@@ -49,8 +49,11 @@ const READ = new Set([
 const COMMAND_ROLES = new Set(['commands', 'shell-files', 'kube', 'code']);
 const SECRET = /(?:^|[^A-Za-z0-9])(?:sk|ghp|xox[baprs])-[A-Za-z0-9_-]{8,}|-----BEGIN [^-]*PRIVATE KEY-----|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+/i;
 
-function isAutoAllowable(tier) {
-  return tier === 'read';
+function isAutoAllowable(tierOrTool) {
+  if (tierOrTool && typeof tierOrTool === 'object') {
+    return tierOrTool.action_tier === 'read' && tierOrTool.high_reach !== true;
+  }
+  return tierOrTool === 'read';
 }
 
 function actionTierLabel(tier) {
@@ -242,14 +245,17 @@ function labelOne(safeName, entry, context) {
   }
   if (!TIERS.includes(tier)) tier = 'unknown';
   const secretName = tokens.some(token => SECRET_NAME.has(token));
-  const noActionVerb = !fromName && !fromDescription;
   const credentialServer = context.roles.has('credential');
-  const highReach = tier === 'unknown' && noActionVerb && (credentialServer || secretName);
+  const highReach = credentialServer || secretName;
   let highReachEvidence = '';
-  if (highReach && credentialServer) {
-    highReachEvidence = 'No action verb. The catalog role is credential, so this tool is high reach and needs review.';
+  if (highReach && credentialServer && tier === 'unknown') {
+    highReachEvidence = 'The catalog role is credential, so this tool is high reach and needs review. It is not auto-allowable.';
+  } else if (highReach && credentialServer) {
+    highReachEvidence = 'The catalog role is credential, so this tool is high reach and not auto-allowable.';
+  } else if (highReach && tier === 'unknown') {
+    highReachEvidence = 'The tool name matches a secrets word on a word boundary, so this is high reach and needs review. It is not auto-allowable.';
   } else if (highReach) {
-    highReachEvidence = 'No action verb. The tool name is a secrets tool, so this is high reach and needs review.';
+    highReachEvidence = 'The tool name matches a secrets word on a word boundary, so this is high reach and not auto-allowable.';
   }
   const parts = [];
   if (fromName) parts.push(`Tool name ${shown} matches ${fromName}.`);
@@ -264,7 +270,7 @@ function labelOne(safeName, entry, context) {
     action_tier: tier,
     action_tier_label: actionTierLabel(tier),
     action_tier_evidence: finishEvidence(parts.join(' ')),
-    auto_allowable: isAutoAllowable(tier),
+    auto_allowable: tier === 'read' && !highReach,
     high_reach: highReach,
     ...(highReachEvidence ? { high_reach_evidence: highReachEvidence } : {}),
   };

@@ -190,7 +190,7 @@
       const evidence = typeof entry.action_tier_evidence === 'string' && entry.action_tier_evidence.trim()
         ? entry.action_tier_evidence.trim().slice(0, 240)
         : 'No evidence recorded.';
-      const highReach = tier === 'unknown' && entry.high_reach === true;
+      const highReach = entry.high_reach === true;
       const highReachEvidence = highReach && typeof entry.high_reach_evidence === 'string'
         ? entry.high_reach_evidence.trim().slice(0, 240)
         : '';
@@ -202,7 +202,7 @@
         action_tier: tier,
         action_tier_label: label,
         action_tier_evidence: evidence,
-        auto_allowable: tier === 'read' && entry.auto_allowable === true,
+        auto_allowable: tier === 'read' && entry.auto_allowable === true && !highReach,
         high_reach: highReach,
         ...(highReachEvidence ? { high_reach_evidence: highReachEvidence } : {}),
       });

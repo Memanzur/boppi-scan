@@ -84,8 +84,8 @@ const CASES = [
   {
     family: 'credential',
     name: 'onepassword',
-    server: { command: 'npx', args: ['-y', '@takescake/1password-mcp'], tools: ['read_secret', 'widget'] },
-    expect: { read_secret: 'read', widget: 'unknown' },
+    server: { command: 'npx', args: ['-y', '@takescake/1password-mcp'], tools: ['read_secret', 'get_password', 'list_items', 'widget'] },
+    expect: { read_secret: 'read', get_password: 'read', list_items: 'read', widget: 'unknown' },
   },
   {
     family: 'data',
@@ -154,6 +154,11 @@ const CASES = [
     expect: { get_info: 'read' },
   },
   {
+    name: 'key-boundaries',
+    server: { url: 'https://tools.example.com/mcp', tools: ['api_key', 'get_key', 'key', 'keyboard', 'monkey'] },
+    expect: { api_key: 'unknown', get_key: 'read', key: 'unknown', keyboard: 'unknown', monkey: 'unknown' },
+  },
+  {
     name: 'secrets-name',
     server: { url: 'https://tools.example.com/mcp', tools: ['secrets'] },
     expect: { secrets: 'unknown' },
@@ -190,7 +195,7 @@ for (const entry of CASES) {
     allTools.push(tool || { name, action_tier: 'missing', action_tier_evidence: '' });
     ok(`${entry.name} ${name} is ${tier}`, tool && tool.action_tier === tier && TIERS.includes(tool.action_tier));
     ok(`${entry.name} ${name} has evidence`, !!(tool && tool.action_tier_evidence && tool.action_tier_evidence.length > 0));
-    ok(`${entry.name} ${name} auto-allow matches the tier`, tool && tool.auto_allowable === (tier === 'read') && isAutoAllowable(tool.action_tier) === tool.auto_allowable);
+    ok(`${entry.name} ${name} auto-allow matches the tier`, tool && tool.auto_allowable === (tier === 'read' && !tool.high_reach) && isAutoAllowable(tool) === tool.auto_allowable);
     ok(`${entry.name} ${name} display label`, tool && tool.action_tier_label === (tier === 'unknown' ? 'needs review' : tier));
   }
   const blob = JSON.stringify(tools);
@@ -229,7 +234,20 @@ ok('a credential tool with no action verb stays unknown and is high reach', cred
   && cred.get('widget').high_reach === true
   && cred.get('widget').high_reach_evidence.includes('credential')
   && cred.get('widget').auto_allowable === false);
-ok('a named read on a credential server is not high reach', cred.get('read_secret').action_tier === 'read' && cred.get('read_secret').high_reach === false);
+ok('read_secret stays read and is not auto-allowable', cred.get('read_secret').action_tier === 'read'
+  && cred.get('read_secret').high_reach === true
+  && cred.get('read_secret').auto_allowable === false
+  && isAutoAllowable(cred.get('read_secret')) === false);
+ok('get_password on a credential server is read and not auto-allowable', cred.get('get_password').action_tier === 'read'
+  && cred.get('get_password').high_reach === true
+  && cred.get('get_password').auto_allowable === false);
+ok('list_items on a credential server is high reach even without a secrets word', cred.get('list_items').action_tier === 'read'
+  && cred.get('list_items').high_reach === true
+  && cred.get('list_items').auto_allowable === false);
+const keys = byName(label('keys', CASES.find(entry => entry.name === 'key-boundaries').server));
+ok('key matches api_key, get_key, and key as a whole word', ['api_key', 'get_key', 'key'].every(name => keys.get(name).high_reach === true));
+ok('key does not match keyboard or monkey', keys.get('keyboard').high_reach !== true && keys.get('monkey').high_reach !== true
+  && keys.get('get_key').action_tier === 'read' && keys.get('get_key').auto_allowable === false);
 const secrets = byName(label('secrets', CASES.find(entry => entry.name === 'secrets-name').server));
 ok('a secrets tool name with no action verb is unknown and high reach', secrets.get('secrets').action_tier === 'unknown'
   && secrets.get('secrets').high_reach === true
@@ -237,7 +255,8 @@ ok('a secrets tool name with no action verb is unknown and high reach', secrets.
 const memory = byName(label('memory', CASES.find(entry => entry.family === 'memory').server));
 ok('an unlabeled memory tool is unknown and not high reach', memory.get('widget').action_tier === 'unknown' && memory.get('widget').high_reach !== true);
 ok('unknown and destructive are not auto-allowable', NOT_AUTO_ALLOWABLE.includes('unknown') && NOT_AUTO_ALLOWABLE.includes('destructive')
-  && isAutoAllowable('unknown') === false && isAutoAllowable('destructive') === false && isAutoAllowable('write') === false && isAutoAllowable('read') === true);
+  && isAutoAllowable('unknown') === false && isAutoAllowable('destructive') === false && isAutoAllowable('write') === false
+  && isAutoAllowable('read') === true && isAutoAllowable({ action_tier: 'read', high_reach: true }) === false);
 
 section('Known destructive names stay destructive');
 const neutral = label('neutral', {
@@ -293,7 +312,7 @@ const inventory = clientInventory({
   mergedServers: {
     filesystem: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/boppi-fixture-docs'], tools: ['read_file', 'delete_file'] },
     commands: { command: 'npx', args: ['-y', 'mcp-server-commands'], tools: ['read_file'], env: { GITHUB_TOKEN: 'ghp_1234567890abcdefghij' } },
-    onepassword: { command: 'npx', args: ['-y', '@takescake/1password-mcp'], tools: ['read_secret', 'widget'] },
+    onepassword: { command: 'npx', args: ['-y', '@takescake/1password-mcp'], tools: ['read_secret', 'get_password', 'widget'] },
   },
   clientKey: 'cursor',
   label: 'Cursor',
@@ -314,7 +333,11 @@ const exportedCred = exportedServers.find(server => server.name === 'onepassword
 ok('scan JSON shows needs review and high reach without changing the tier', exportedCred.tools.find(tool => tool.name === 'widget').action_tier === 'unknown'
   && exportedCred.tools.find(tool => tool.name === 'widget').action_tier_label === 'needs review'
   && exportedCred.tools.find(tool => tool.name === 'widget').high_reach === true
-  && exportedCred.tools.find(tool => tool.name === 'read_secret').high_reach === false);
+  && exportedCred.tools.find(tool => tool.name === 'read_secret').action_tier === 'read'
+  && exportedCred.tools.find(tool => tool.name === 'read_secret').high_reach === true
+  && exportedCred.tools.find(tool => tool.name === 'read_secret').auto_allowable === false
+  && exportedCred.tools.find(tool => tool.name === 'get_password').auto_allowable === false
+  && exportedCred.tools.find(tool => tool.name === 'get_password').high_reach === true);
 ok('scan JSON evidence has no secret value', !JSON.stringify(exportedServers).includes('ghp_1234567890abcdefghij'));
 
 const report = {
@@ -338,9 +361,12 @@ const html = renderHtml(report);
 ok('HTML report shows the tier as text', html.includes('<span class="tier tier-read">read</span>') && html.includes('<span class="tier tier-destructive">destructive</span>'));
 ok('HTML shows unknown as needs review, not a safe badge', html.includes('<span class="tier tier-review">needs review</span>')
   && html.includes('<span class="tier tier-reach">high reach</span>')
+  && html.includes('<b>read_secret</b>')
+  && html.includes('not auto-allowable')
   && !html.includes('class="tier tier-review grade-a')
   && !html.includes('class="sev tier-review')
-  && !/\.tier-review\s*\{[^}]*(?:166534|f0fdf4|grade-a)/.test(html));
+  && !/\.tier-review\s*\{[^}]*(?:166534|f0fdf4|grade-a)/.test(html)
+  && !/\.not-allowable\s*\{[^}]*(?:166534|f0fdf4)/.test(html));
 ok('HTML report includes the evidence note', html.includes('Tool name read_file matches read.') && html.includes('Tool name delete_file matches destructive.') && html.includes('high reach and needs review'));
 ok('HTML report does not include the secret value', !html.includes('ghp_1234567890abcdefghij'));
 
@@ -363,7 +389,11 @@ ok('push payload carries the same tier fields', pushedFiles.metadata.tools.find(
   && pushedWidget.high_reach_evidence
   && pushedWidget.auto_allowable === false
   && pushedSecret.action_tier === 'read'
-  && pushedSecret.high_reach === false);
+  && pushedSecret.high_reach === true
+  && pushedSecret.auto_allowable === false
+  && pushedCred.metadata.tools.find(tool => tool.name === 'get_password').action_tier === 'read'
+  && pushedCred.metadata.tools.find(tool => tool.name === 'get_password').high_reach === true
+  && pushedCred.metadata.tools.find(tool => tool.name === 'get_password').auto_allowable === false);
 ok('push payload does not include the secret value', !JSON.stringify(records).includes('ghp_1234567890abcdefghij'));
 
 const graph = securityGraph.buildGraph({ ...inventory, findings: [], integrations: [] });
@@ -376,7 +406,8 @@ ok('exposure path accessor reads per-tool tiers', exposure.toolTier(deleteNode) 
 const radius = exposure.blastRadius(graph, inventory.agents[0].id);
 ok('blast radius carries the tool tier', radius.reachable.some(entry => entry.label === 'delete_file' && entry.actionTier === 'destructive' && entry.autoAllowable === false)
   && radius.reachable.some(entry => entry.label === 'read_file' && entry.actionTier === 'read' && entry.autoAllowable === true)
-  && radius.reachable.some(entry => entry.label === 'widget' && entry.actionTier === 'unknown' && entry.highReach === true));
+  && radius.reachable.some(entry => entry.label === 'widget' && entry.actionTier === 'unknown' && entry.highReach === true)
+  && radius.reachable.some(entry => entry.label === 'read_secret' && entry.actionTier === 'read' && entry.highReach === true && entry.autoAllowable === false));
 
 const labeled = allTools.filter(tool => tool && tool.action_tier && tool.action_tier !== 'unknown' && tool.action_tier !== 'missing');
 const coverage = allTools.length ? labeled.length / allTools.length : 0;
