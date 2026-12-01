@@ -334,10 +334,15 @@ function technicalHtml(report) {
   const ranked = rankPredictions(report.predictions || [], paths);
   const plan = report.remediationPlan;
   const editSentence = step => `Remove the "${step.edit.server}" entry from ${step.client.label}'s MCP configuration.`;
+  const toolTierCell = server => {
+    const tools = Array.isArray(server.tools) ? server.tools : [];
+    if (!tools.length) return '<span class="muted">No declared tools</span>';
+    return tools.map(tool => `<div><b>${esc(tool.name)}</b> (${esc(tool.action_tier)})</div><div class="muted small">${esc(tool.action_tier_evidence || '')}</div>`).join('');
+  };
   const serverRows = inventory.mcpServers.map(server => {
     const agent = inventory.agents.find(candidate => candidate.id === server.agentId);
     const capabilities = (server.capabilities || []).join(', ') || 'No supported capability identified';
-    return `<tr><td><b>${esc(server.name)}</b></td><td>${esc(agent?.name || 'Unknown agent')}</td><td>${esc(capabilities)}</td></tr>`;
+    return `<tr><td><b>${esc(server.name)}</b></td><td>${esc(agent?.name || 'Unknown agent')}</td><td>${esc(capabilities)}</td><td>${toolTierCell(server)}</td></tr>`;
   }).join('');
   const coverageNote = report.incomplete?.length
     ? `Incomplete sources: ${report.incomplete.join(', ')}.`
@@ -364,9 +369,10 @@ function technicalHtml(report) {
   </div>
 
   <h2>Discovered MCP servers and capabilities</h2>
+  <p class="tech-meta">Each tool has an action tier of read, write, destructive, or unknown, written out in words. Unknown and destructive are not auto-allowable. A server that runs on this computer can raise a tier. The tier is potential reach. It does not block the tool, and the scan does not start the server command to decide it.</p>
   <div class="table-scroll"><table>
-    <thead><tr><th>Server</th><th>Agent</th><th>Supported capabilities</th></tr></thead>
-    <tbody>${serverRows || '<tr><td colspan="3" class="muted">No supported MCP servers were found in the examined files.</td></tr>'}</tbody>
+    <thead><tr><th>Server</th><th>Agent</th><th>Supported capabilities</th><th>Tool action tiers</th></tr></thead>
+    <tbody>${serverRows || '<tr><td colspan="4" class="muted">No supported MCP servers were found in the examined files.</td></tr>'}</tbody>
   </table></div>
 
   ${report.historyChanges ? `<h2>Changes since last scan</h2><div class="card"><div class="kv">${report.historyChanges.newPaths} new exposure paths · ${report.historyChanges.resolvedPaths} resolved/no longer present · ${report.historyChanges.agentDelta >= 0 ? '+' : ''}${report.historyChanges.agentDelta} agents · ${report.historyChanges.serverDelta >= 0 ? '+' : ''}${report.historyChanges.serverDelta} MCP servers.</div></div>` : '<h2>Changes since last scan</h2><div class="card muted">First local scan. Run Boppi again after changing the environment to compare results.</div>'}
@@ -415,7 +421,7 @@ function technicalHtml(report) {
   <div class="privacy">
     <b>Privacy.</b> This report was generated entirely on this machine. Files read (metadata only, sanitized in memory):
     ${report.portableFilesRead.length ? `<br>${report.portableFilesRead.map(file => `<code>${esc(file)}</code>`).join('<br>')}` : ' none.'}
-    <br>Secret values, file contents, and raw path names are never collected; paths become fingerprints. Capabilities marked as inferred come from the server's evidenced identity (package names, directory arguments, environment variable names).
+    <br>Secret values, file contents, and raw path names are never collected; paths become fingerprints. Capabilities marked as inferred come from the server's evidenced identity (package names, directory arguments, environment variable names). Tool action tiers use those same facts plus the tool name. Evidence notes do not include secret values or file contents.
   </div>`;
 }
 

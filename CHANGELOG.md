@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Each discovered MCP tool now has an action tier (`read`, `write`, `destructive`, or `unknown`) and a short evidence note. The fields are on the scan JSON, the HTML report, and the `boppi push` payload. Unknown and destructive are not auto-allowable. A server that runs on the computer can raise a tier. The scan does not start MCP server commands to decide a tier.
+
 ## 0.5.0
 
 A security score on the first screen, a clearer report when no MCP servers are configured, and a foreground watch command.

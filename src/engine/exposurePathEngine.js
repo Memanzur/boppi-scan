@@ -84,6 +84,19 @@
     },
   ]);
 
+  function toolTier(node) {
+    if (!node || node.entityType !== 'tool') return null;
+    const tier = node.metadata && node.metadata.actionTier;
+    if (tier === 'read' || tier === 'write' || tier === 'destructive' || tier === 'unknown') return tier;
+    return null;
+  }
+
+  /** Unknown and destructive are never auto-allowable. Write stays off until a policy opts in. Only read can be. */
+  function toolIsAutoAllowable(node) {
+    if (toolTier(node) !== 'read') return false;
+    return !!(node.metadata && node.metadata.autoAllowable === true);
+  }
+
   function nodeKey(node) {
     if (!node) return '';
     return [
@@ -364,6 +377,7 @@
         dataset: node.dataset || 'real',
         sensitive: !!node.metadata?.sensitive,
         privileged: !!node.metadata?.privileged,
+        ...(node.entityType === 'tool' && toolTier(node) ? { actionTier: toolTier(node), autoAllowable: toolIsAutoAllowable(node) } : {}),
       });
     }
     reachable.sort((a, b) => a.depth - b.depth || String(a.nodeId).localeCompare(String(b.nodeId), 'en'));
@@ -425,5 +439,5 @@
     return { counts, perAgent, total: (paths || []).length };
   }
 
-  return { SCHEMA_VERSION, MAX_DEPTH, MAX_PATHS, TEMPLATES, DISCLAIMER, exposureKey, findPaths, prioritize, blastRadius };
+  return { SCHEMA_VERSION, MAX_DEPTH, MAX_PATHS, TEMPLATES, DISCLAIMER, exposureKey, findPaths, prioritize, blastRadius, toolTier, toolIsAutoAllowable };
 });

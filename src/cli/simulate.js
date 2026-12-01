@@ -9,6 +9,7 @@ const scanner = require('../engine/localMcpScanner');
 const securityGraph = require('../engine/securityGraph');
 const exposurePathEngine = require('../engine/exposurePathEngine');
 const { inferCapabilities } = require('./knownServers');
+const { labelServerTools } = require('./actionTier');
 const { inlineCredentialLabels } = require('./discovery/secrets');
 const { createConfigProvider } = require('./provider');
 const overlayModule = require('./overlay');
@@ -37,6 +38,7 @@ function enrich(mergedServers, home, overlay = null) {
       capabilities: inference.capabilities,
       capabilityGrades: inference.capabilityGrades,
       filesystemPaths: inference.filesystemPaths.length ? inference.filesystemPaths : server.filesystemPaths,
+      actionTiers: labelServerTools(name, server, inference),
     };
   }
   return { config: { mcpServers }, inferenceByServer, overlayByServer };

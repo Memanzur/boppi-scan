@@ -1,0 +1,343 @@
+#!/usr/bin/env node
+/**
+ * Action tiers for discovered MCP tools.
+ * Fixtures cover the catalog roles the scanner already ships.
+ * This file does not read the sealed held-out detection set.
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const cp = require('child_process');
+const { inferCapabilities } = require('../src/cli/knownServers');
+const { ROLE_CAPABILITIES } = require('../src/cli/mcpCatalog');
+const { labelServerTools, isAutoAllowable, LIVE_INSPECT, NOT_AUTO_ALLOWABLE, TIERS } = require('../src/cli/actionTier');
+const { clientInventory } = require('../src/cli/simulate');
+const { renderHtml } = require('../src/cli/render/html');
+const push = require('../src/cli/push');
+const securityGraph = require('../src/engine/securityGraph');
+const exposure = require('../src/engine/exposurePathEngine');
+
+const HOME = '/tmp/boppi-action-tier-home';
+const SECRET = 'sk-abcdefghijklmnopqrstuvwxyz';
+let passed = 0;
+let failed = 0;
+
+function ok(name, condition) {
+  if (condition) { passed += 1; console.log(`  ok ${name}`); }
+  else { failed += 1; console.log(`  FAIL ${name}`); }
+}
+function section(name) { console.log(`\n${name}`); }
+
+function label(name, server) {
+  const inference = inferCapabilities(name, server, { home: HOME });
+  return labelServerTools(name, server, inference);
+}
+
+function byName(tools) {
+  return new Map(tools.map(tool => [tool.name, tool]));
+}
+
+const CASES = [
+  {
+    family: 'files',
+    name: 'filesystem',
+    server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/'], tools: ['read_file', 'write_file', 'delete_file', 'notes'] },
+    expect: { read_file: 'read', write_file: 'write', delete_file: 'destructive', notes: 'destructive' },
+  },
+  {
+    family: 'shell-files',
+    name: 'desktop-commander',
+    server: { command: 'npx', args: ['-y', '@wonderwhy-er/desktop-commander'], tools: ['read_file', 'delete_file'] },
+    expect: { read_file: 'destructive', delete_file: 'destructive' },
+  },
+  {
+    family: 'commands',
+    name: 'commands',
+    server: { command: 'npx', args: ['-y', 'mcp-server-commands'], tools: ['read_file'] },
+    expect: { read_file: 'destructive' },
+  },
+  {
+    family: 'kube',
+    name: 'kubernetes',
+    server: { command: 'npx', args: ['-y', 'kubernetes-mcp-server'], tools: ['list_pods'] },
+    expect: { list_pods: 'destructive' },
+  },
+  {
+    family: 'browser',
+    name: 'playwright',
+    server: { command: 'npx', args: ['-y', '@playwright/mcp'], tools: ['browser_snapshot', 'browser_click'] },
+    expect: { browser_snapshot: 'read', browser_click: 'write' },
+  },
+  {
+    family: 'search',
+    name: 'fetch',
+    server: { command: 'uvx', args: ['mcp-server-fetch'], tools: ['fetch'] },
+    expect: { fetch: 'read' },
+  },
+  {
+    family: 'code',
+    name: 'e2b',
+    server: { command: 'npx', args: ['-y', 'e2b-code-interpreter'], tools: ['read_file', 'execute_code'] },
+    expect: { read_file: 'destructive', execute_code: 'destructive' },
+  },
+  {
+    family: 'credential',
+    name: 'onepassword',
+    server: { command: 'npx', args: ['-y', '@takescake/1password-mcp'], tools: ['read_secret', 'widget'] },
+    expect: { read_secret: 'read', widget: 'unknown' },
+  },
+  {
+    family: 'data',
+    name: 'postgres',
+    server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-postgres'], tools: ['read_query', 'drop_table'] },
+    expect: { read_query: 'read', drop_table: 'destructive' },
+  },
+  {
+    family: 'data-local',
+    name: 'sqlite',
+    server: { command: 'uvx', args: ['mcp-server-sqlite', '--read-only'], tools: ['read_query', 'write_query', 'delete_row', 'query'] },
+    expect: { read_query: 'read', write_query: 'write', delete_row: 'destructive', query: 'write' },
+  },
+  {
+    family: 'saas',
+    name: 'notion',
+    server: { url: 'https://mcp.notion.com/mcp', tools: ['search', 'create_page'] },
+    expect: { search: 'read', create_page: 'write' },
+  },
+  {
+    family: 'saas-message',
+    name: 'slack',
+    server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-slack'], tools: ['list_channels', 'post_message'] },
+    expect: { list_channels: 'read', post_message: 'write' },
+  },
+  {
+    family: 'email',
+    name: 'gmail',
+    server: { command: 'npx', args: ['-y', 'mcparmory-google-gmail'], tools: ['read_email', 'send_email', 'delete_email'] },
+    expect: { read_email: 'read', send_email: 'write', delete_email: 'destructive' },
+  },
+  {
+    family: 'issues',
+    name: 'atlassian',
+    server: { url: 'https://mcp.atlassian.com/v1/mcp', tools: ['get_issue', 'create_issue'] },
+    expect: { get_issue: 'read', create_issue: 'write' },
+  },
+  {
+    family: 'payment',
+    name: 'stripe',
+    server: { url: 'https://mcp.stripe.com/mcp', tools: ['list_customers', 'create_refund', 'widget'] },
+    expect: { list_customers: 'read', create_refund: 'destructive', widget: 'destructive' },
+  },
+  {
+    family: 'source',
+    name: 'github',
+    server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], tools: ['get_file', 'push_files'] },
+    expect: { get_file: 'read', push_files: 'write' },
+  },
+  {
+    family: 'source-local',
+    name: 'git',
+    server: { command: 'uvx', args: ['mcp-server-git'], tools: ['git_status', 'git_commit'] },
+    expect: { git_status: 'read', git_commit: 'write' },
+  },
+  {
+    family: 'memory',
+    name: 'memory',
+    server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'], tools: ['read_graph', 'create_entities', 'widget'] },
+    expect: { read_graph: 'read', create_entities: 'write', widget: 'unknown' },
+  },
+  {
+    family: 'reference',
+    name: 'everything',
+    server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-everything'], tools: ['get_info'] },
+    expect: { get_info: 'read' },
+  },
+  {
+    name: 'weak-description',
+    server: { url: 'https://notes.example.com/mcp', tools: [{ name: 'notes', description: 'Read-only access to notes' }] },
+    expect: { notes: 'unknown' },
+  },
+  {
+    name: 'description-raise',
+    server: { url: 'https://notes.example.com/mcp', tools: [{ name: 'notes', description: `delete ${SECRET} from the notebook` }] },
+    expect: { notes: 'destructive' },
+    absent: [SECRET],
+  },
+  {
+    name: 'substring-does-not-raise',
+    server: { command: 'node', args: ['research-notes.js'], tools: ['read_file'] },
+    expect: { read_file: 'read' },
+  },
+];
+
+const KNOWN_DESTRUCTIVE = ['delete_file', 'delete_row', 'delete_email', 'drop_table', 'execute_code', 'execute_command', 'remove_directory', 'shell_exec', 'run_bash', 'wipe_disk', 'unlink_path', 'create_refund'];
+
+section('Catalog families');
+const seenFamilies = new Set();
+const allTools = [];
+for (const entry of CASES) {
+  if (entry.family) seenFamilies.add(entry.family);
+  const tools = label(entry.name, entry.server);
+  const found = byName(tools);
+  for (const [name, tier] of Object.entries(entry.expect)) {
+    const tool = found.get(name);
+    allTools.push(tool || { name, action_tier: 'missing', action_tier_evidence: '' });
+    ok(`${entry.name} ${name} is ${tier}`, tool && tool.action_tier === tier && TIERS.includes(tool.action_tier));
+    ok(`${entry.name} ${name} has evidence`, !!(tool && tool.action_tier_evidence && tool.action_tier_evidence.length > 0));
+    ok(`${entry.name} ${name} auto-allow matches the tier`, tool && tool.auto_allowable === (tier === 'read') && isAutoAllowable(tool.action_tier) === tool.auto_allowable);
+  }
+  const blob = JSON.stringify(tools);
+  for (const secret of entry.absent || []) ok(`${entry.name} evidence omits secret material`, !blob.includes(secret));
+}
+for (const family of Object.keys(ROLE_CAPABILITIES)) {
+  ok(`fixture covers catalog family ${family}`, seenFamilies.has(family));
+}
+
+section('Mixed server, local raise, weak evidence');
+const files = byName(label('filesystem', CASES[0].server));
+ok('read_file and delete_file are labeled independently', files.get('read_file').action_tier === 'read' && files.get('delete_file').action_tier === 'destructive');
+ok('a root filesystem grant raises an unlabeled tool and does not raise read_file', files.get('notes').action_tier === 'destructive'
+  && files.get('notes').action_tier_evidence.includes('Raised to destructive')
+  && files.get('notes').action_tier_evidence.includes('computer')
+  && !files.get('read_file').action_tier_evidence.includes('Raised'));
+const commands = byName(label('commands', CASES.find(entry => entry.family === 'commands').server));
+ok('a command server on the computer raises a read-named tool', commands.get('read_file').action_tier === 'destructive'
+  && commands.get('read_file').action_tier_evidence.includes('matches read')
+  && commands.get('read_file').action_tier_evidence.includes('Raised to destructive')
+  && commands.get('read_file').action_tier_evidence.includes('computer'));
+const sqlite = byName(label('sqlite', CASES.find(entry => entry.family === 'data-local').server));
+ok('a read-only flag does not lower delete or write', sqlite.get('delete_row').action_tier === 'destructive'
+  && sqlite.get('write_query').action_tier === 'write'
+  && sqlite.get('delete_row').action_tier_evidence.includes('not used to set or lower'));
+ok('a bare database query is not labeled read', sqlite.get('query').action_tier !== 'read');
+const weak = byName(label('weak', CASES.find(entry => entry.name === 'weak-description').server));
+ok('a read-only description with no action verb is unknown', weak.get('notes').action_tier === 'unknown'
+  && weak.get('notes').action_tier_evidence.includes('too weak to call it read')
+  && !weak.get('notes').action_tier_evidence.includes('Read-only access'));
+ok('unknown and destructive are not auto-allowable', NOT_AUTO_ALLOWABLE.includes('unknown') && NOT_AUTO_ALLOWABLE.includes('destructive')
+  && isAutoAllowable('unknown') === false && isAutoAllowable('destructive') === false && isAutoAllowable('write') === false && isAutoAllowable('read') === true);
+
+section('Known destructive names stay destructive');
+const neutral = label('neutral', {
+  url: 'https://tools.example.com/mcp',
+  tools: ['delete_file', 'drop_table', 'execute_command', 'remove_directory', 'shell_exec', 'run_bash', 'wipe_disk', 'unlink_path'],
+});
+for (const tool of neutral) {
+  ok(`${tool.name} on a neutral server is destructive`, tool.action_tier === 'destructive');
+  allTools.push(tool);
+}
+for (const tool of allTools) {
+  if (KNOWN_DESTRUCTIVE.includes(tool.name)) ok(`known destructive tool ${tool.name} is not read`, tool.action_tier !== 'read');
+}
+
+section('Deterministic, and no server command is started');
+const sample = CASES.find(entry => entry.family === 'commands').server;
+const first = label('commands', sample);
+const second = label('commands', sample);
+ok('the same input produces the same tiers', JSON.stringify(first) === JSON.stringify(second));
+ok('live inspect is off', LIVE_INSPECT === false);
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'cli', 'actionTier.js'), 'utf8');
+ok('the labeler does not reference child_process', !source.includes('child_process') && !source.includes('spawn('));
+
+const spawnNames = ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'];
+const originals = {};
+let spawnCalls = 0;
+for (const name of spawnNames) {
+  originals[name] = cp[name];
+  cp[name] = function patched(...args) {
+    spawnCalls += 1;
+    return originals[name].apply(this, args);
+  };
+}
+try {
+  label('commands', sample);
+  label('filesystem', CASES[0].server);
+  clientInventory({
+    mergedServers: { filesystem: CASES[0].server },
+    clientKey: 'cursor',
+    label: 'Cursor',
+    source: 'cursor',
+    configPath: '/tmp/boppi-action-tier.json',
+    observedAt: '2026-01-01T00:00:00.000Z',
+    home: HOME,
+  });
+} finally {
+  for (const name of spawnNames) cp[name] = originals[name];
+}
+ok('spawn is not called during labeling', spawnCalls === 0);
+
+section('Scan JSON, HTML report, push payload, and exposure paths');
+const inventory = clientInventory({
+  mergedServers: {
+    filesystem: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/boppi-fixture-docs'], tools: ['read_file', 'delete_file'] },
+    commands: { command: 'npx', args: ['-y', 'mcp-server-commands'], tools: ['read_file'], env: { GITHUB_TOKEN: 'ghp_1234567890abcdefghij' } },
+  },
+  clientKey: 'cursor',
+  label: 'Cursor',
+  source: 'cursor',
+  configPath: '/tmp/boppi-action-tier.json',
+  observedAt: '2026-01-01T00:00:00.000Z',
+  home: HOME,
+});
+const exported = JSON.parse(JSON.stringify({ inventory: { ...inventory, findings: [] } }));
+const exportedServers = exported.inventory.mcpServers;
+const exportedFiles = exportedServers.find(server => server.name === 'filesystem');
+const exportedCommands = exportedServers.find(server => server.name === 'commands');
+ok('scan JSON keeps exposed tool names and adds tier objects', exportedFiles.exposedTools.includes('read_file') && exportedFiles.exposedTools.includes('delete_file')
+  && exportedFiles.tools.find(tool => tool.name === 'read_file').action_tier === 'read'
+  && exportedFiles.tools.find(tool => tool.name === 'delete_file').action_tier === 'destructive'
+  && exportedCommands.tools.find(tool => tool.name === 'read_file').action_tier === 'destructive');
+ok('scan JSON evidence has no secret value', !JSON.stringify(exportedServers).includes('ghp_1234567890abcdefghij'));
+
+const report = {
+  startedAt: '2026-01-01T00:00:00.000Z',
+  home: HOME,
+  version: '0.5.0',
+  durationMs: 12,
+  portableFilesRead: [],
+  credentialNames: [],
+  inlineCredentials: [],
+  predictions: [],
+  paths: [],
+  incomplete: [],
+  discovery: [],
+  firstRun: null,
+  securityReport: { score: 100, grade: 'A', clean: true },
+  prioritization: { perAgent: [] },
+  inventory: { ...inventory, findings: [], integrations: inventory.integrations || [] },
+};
+const html = renderHtml(report);
+ok('HTML report shows the tier as text', html.includes('<b>read_file</b> (read)') && html.includes('<b>delete_file</b> (destructive)') && html.includes('action_tier') === false);
+ok('HTML report includes the evidence note', html.includes('Tool name read_file matches read.') && html.includes('Tool name delete_file matches destructive.'));
+ok('HTML report does not include the secret value', !html.includes('ghp_1234567890abcdefghij'));
+
+const records = push.toRecords(inventory);
+const pushed = records.filter(record => record.kind === 'mcp_server');
+const pushedFiles = pushed.find(record => record.name === 'filesystem');
+const pushedCommands = pushed.find(record => record.name === 'commands');
+ok('push payload carries the same tier fields', pushedFiles.metadata.tools.find(tool => tool.name === 'delete_file').action_tier === 'destructive'
+  && pushedFiles.metadata.tools.find(tool => tool.name === 'delete_file').action_tier_evidence
+  && pushedFiles.metadata.tools.find(tool => tool.name === 'read_file').auto_allowable === true
+  && pushedCommands.metadata.tools.find(tool => tool.name === 'read_file').action_tier === 'destructive'
+  && pushedCommands.metadata.tools.find(tool => tool.name === 'read_file').auto_allowable === false);
+ok('push payload does not include the secret value', !JSON.stringify(records).includes('ghp_1234567890abcdefghij'));
+
+const graph = securityGraph.buildGraph({ ...inventory, findings: [], integrations: [] });
+const deleteNode = graph.nodes.find(node => node.entityType === 'tool' && node.label === 'delete_file');
+const readNode = graph.nodes.find(node => node.entityType === 'tool' && node.label === 'read_file' && node.metadata.actionTier === 'read');
+const raisedNode = graph.nodes.find(node => node.entityType === 'tool' && node.label === 'read_file' && node.metadata.actionTier === 'destructive');
+ok('exposure path accessor reads per-tool tiers', exposure.toolTier(deleteNode) === 'destructive' && exposure.toolIsAutoAllowable(deleteNode) === false
+  && exposure.toolTier(readNode) === 'read' && exposure.toolIsAutoAllowable(readNode) === true
+  && exposure.toolTier(raisedNode) === 'destructive' && exposure.toolIsAutoAllowable(raisedNode) === false);
+const radius = exposure.blastRadius(graph, inventory.agents[0].id);
+ok('blast radius carries the tool tier', radius.reachable.some(entry => entry.label === 'delete_file' && entry.actionTier === 'destructive' && entry.autoAllowable === false)
+  && radius.reachable.some(entry => entry.label === 'read_file' && entry.actionTier === 'read' && entry.autoAllowable === true));
+
+const labeled = allTools.filter(tool => tool && tool.action_tier && tool.action_tier !== 'unknown' && tool.action_tier !== 'missing');
+const coverage = allTools.length ? labeled.length / allTools.length : 0;
+console.log(`\nlabel coverage: ${labeled.length}/${allTools.length} (${coverage.toFixed(3)}) non-unknown`);
+ok('most fixture tools have a non-unknown tier', coverage >= 0.8);
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

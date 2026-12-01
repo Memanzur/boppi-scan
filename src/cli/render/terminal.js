@@ -220,6 +220,8 @@ function renderReport(report, options = {}) {
       const agent = report.inventory.agents.find(candidate => candidate.id === server.agentId);
       const capabilities = (server.capabilities || []).join(', ') || 'no supported capability identified';
       out('  ', s.bold(server.name), s.dim(` · ${agent ? agent.name : 'unknown agent'} · capabilities: ${capabilities}`));
+      const tiers = (server.tools || []).map(tool => `${tool.name} (${tool.action_tier})`).join(', ');
+      if (tiers) out(s.dim(`      tools: ${tiers}`));
     }
     out('');
     out(s.bold('CREDENTIAL NAMES'), s.dim('  values are never collected'));

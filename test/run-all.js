@@ -26,6 +26,7 @@ const SUITES = [
   'verify-auto-fix.js',
   'verify-detection-gate.js',
   'verify-exfil-shell.js',
+  'verify-action-tier.js',
   'eval-corpus.js',
 ];
 

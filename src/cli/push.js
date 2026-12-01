@@ -20,6 +20,23 @@ const EVIDENCE_CLASS = Object.freeze({ observed: 'observed', imported: 'imported
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 const clip = (value, max = RECORD_FIELD_MAX) => String(value).slice(0, max);
+const ACTION_TIERS = new Set(['read', 'write', 'destructive', 'unknown']);
+
+function toolPayloads(tools) {
+  if (!Array.isArray(tools) || !tools.length) return [];
+  return tools.map(tool => {
+    if (!tool || typeof tool !== 'object') return null;
+    const name = typeof tool.name === 'string' ? clip(tool.name) : '';
+    if (!name) return null;
+    const tier = ACTION_TIERS.has(tool.action_tier) ? tool.action_tier : 'unknown';
+    return {
+      name,
+      action_tier: tier,
+      action_tier_evidence: clip(typeof tool.action_tier_evidence === 'string' ? tool.action_tier_evidence : ''),
+      auto_allowable: tier === 'read' && tool.auto_allowable === true,
+    };
+  }).filter(Boolean);
+}
 const confidenceOf = item => (Number.isFinite(item.confidence) ? item.confidence : item.normalizationConfidence);
 const present = (key, value) => (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length) ? {} : { [key]: value });
 
@@ -74,6 +91,7 @@ function toRecords(inventory) {
       ...present('capabilities', server.capabilities),
       ...present('credential_references', server.credentialReferences),
       ...present('exposed_tools', server.exposedTools),
+      ...present('tools', toolPayloads(server.tools)),
       trust_status: server.trustStatus || 'unknown',
       ...present('config_path', server.configPath && clip(server.configPath)),
     }));
@@ -174,4 +192,4 @@ function describeFailure(result) {
   return `Push rejected (HTTP ${result.status}): ${message}${requestId}${hint ? `\n${hint}` : ''}`;
 }
 
-module.exports = { DEFAULT_WORKSPACE_URL, INGEST_PATH, SNAPSHOT_MAX, MERGE_BATCH, toRecords, resolveIngestUrl, workspaceUrl, counts, requestBody, pushRecords, describeFailure, isVercelProtectionPage };
+module.exports = { DEFAULT_WORKSPACE_URL, INGEST_PATH, SNAPSHOT_MAX, MERGE_BATCH, toRecords, resolveIngestUrl, workspaceUrl, counts, requestBody, pushRecords, describeFailure, isVercelProtectionPage, toolPayloads };

@@ -29,6 +29,16 @@ npx @boppi/cli push
 
 It asks for the collector token (typed input is hidden, so the token stays out of your shell history). `BOPPI_TOKEN` or `--token` work for scripts. `push` and `watch` are the commands that use the network. `push` sends the sanitized inventory of one scan and exits. `watch` repeats that same scan and push in the foreground until you press Ctrl+C, every 15 minutes by default. Intervals shorter than 60 seconds are rejected. Watch adds `expected_interval_seconds` to the payload so the workspace knows the cadence; a one-shot push does not. Neither command uploads `~/.boppi/history.json`. Watch does not protect the machine, and it does not observe what agents do at runtime (see [What leaves the machine](#what-leaves-the-machine)).
 
+## Tool action tiers
+
+Every tool name already listed in a config gets an action tier: `read`, `write`, `destructive`, or `unknown`. The same fields are in the scan JSON (`mcpServers[].tools`), the HTML report (the words, not a color alone), and the `boppi push` payload (`metadata.tools`).
+
+The tier comes from the tool name, the public catalog, and whether the server command runs on the computer. A read tool and a delete tool on the same server are labeled separately. If the evidence is weak, the tier is `unknown`, not `read`. A server that runs on the computer can raise a tier (for example a command server can raise a tool whose name says read) and will not silently lower one. A read-only flag is not treated as proof of read.
+
+`unknown` and `destructive` are not auto-allowable. `write` is not auto-allowable in this version either. Only `read` is marked auto-allowable, as data for a later policy. The tier is potential reach. It does not block the tool.
+
+Labeling does not start configured MCP server commands. There is no live inspect mode. Tiers are computed again on the next scan from the tool list in the config. A previous tier is not stored, so this version does not alert on label drift by itself. The held-out detection set is not used to choose these tiers.
+
 ## What you see
 
 A machine with a filesystem server, a fetch server, a shell server, and a 1Password server configured in Claude Desktop, plus a browser server in Cursor:

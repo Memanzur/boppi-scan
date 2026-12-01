@@ -1,0 +1,287 @@
+/**
+ * Action tiers for discovered MCP tools.
+ *
+ * Each tool is labeled on its own: read, write, destructive, or unknown,
+ * plus a short evidence note. The inputs are the static config, the public
+ * catalog, and tool names (and descriptions) already collected. This module
+ * does not start a server command, open a network connection, or read a
+ * server's files. There is no live inspect mode.
+ *
+ * A too-low label is the serious failure, because a later policy may
+ * auto-allow read. Weak evidence stays unknown, never read. A server that
+ * runs on the computer can raise a tier and must not silently lower one.
+ * Unknown and destructive are not auto-allowable. Write is not auto-allowable
+ * in this slice either. Only read is.
+ *
+ * Tiers are recomputed on every scan from the current tool list. Nothing here
+ * stores a previous tier, so a server update shows up as a new label on the
+ * next scan rather than as a drift alert.
+ */
+'use strict';
+
+const { matchIdentity } = require('./mcpCatalog');
+
+const TIERS = Object.freeze(['read', 'write', 'destructive', 'unknown']);
+const RANK = Object.freeze({ read: 1, write: 2, destructive: 3 });
+/** Future policy must not auto-allow these. Write is also withheld until a policy says otherwise. */
+const NOT_AUTO_ALLOWABLE = Object.freeze(['unknown', 'destructive']);
+/** Live inspect is not implemented. Labeling never launches a configured server. */
+const LIVE_INSPECT = false;
+
+const DESTRUCTIVE = new Set([
+  'delete', 'destroy', 'drop', 'purge', 'wipe', 'truncate', 'unlink', 'erase', 'kill',
+  'rm', 'rmdir', 'format', 'exec', 'execute', 'shell', 'bash', 'spawn', 'remove',
+  'shutdown', 'reboot', 'terminate', 'refund', 'charge', 'payout', 'capture',
+]);
+const WRITE = new Set([
+  'write', 'create', 'update', 'edit', 'append', 'put', 'patch', 'insert', 'upload',
+  'send', 'post', 'publish', 'modify', 'set', 'add', 'rename', 'copy', 'commit',
+  'push', 'merge', 'apply', 'upsert', 'reply', 'move', 'mkdir', 'checkout',
+  'comment', 'click', 'fill', 'navigate',
+]);
+const READ = new Set([
+  'read', 'get', 'list', 'search', 'fetch', 'query', 'describe', 'show', 'view',
+  'find', 'status', 'info', 'head', 'cat', 'ls', 'select', 'count', 'preview',
+  'download', 'screenshot', 'snapshot',
+]);
+const COMMAND_ROLES = new Set(['commands', 'shell-files', 'kube', 'code']);
+const SECRET = /(?:^|[^A-Za-z0-9])(?:sk|ghp|xox[baprs])-[A-Za-z0-9_-]{8,}|-----BEGIN [^-]*PRIVATE KEY-----|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+/i;
+
+function isAutoAllowable(tier) {
+  return tier === 'read';
+}
+
+function tokenize(value) {
+  return String(value || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function sanitizeToolName(value) {
+  return String(value || '').replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 120);
+}
+
+function finishEvidence(text) {
+  const clean = String(text).replace(/\s+/g, ' ').trim();
+  if (!clean || SECRET.test(clean)) return 'Evidence omitted because it matched a secret pattern.';
+  return clean.slice(0, 240);
+}
+
+function publicName(name) {
+  if (SECRET.test(` ${name}`)) return 'redacted';
+  return name;
+}
+
+function maxTier(left, right) {
+  if (!left) return right || null;
+  if (!right) return left;
+  return RANK[left] >= RANK[right] ? left : right;
+}
+
+function bestFloor(floors) {
+  let best = null;
+  for (const floor of floors) {
+    if (!floor) continue;
+    if (!best || RANK[floor.tier] > RANK[best.tier]) best = floor;
+  }
+  return best;
+}
+
+function catalogRoles(inference) {
+  const roles = new Set();
+  if (!inference) return roles;
+  for (const role of Object.values(inference.capabilityRoles || {})) {
+    if (typeof role === 'string' && role) roles.add(role);
+  }
+  for (const entry of inference.inferences || []) {
+    if (!entry || entry.grade !== 'allowlist' || typeof entry.label !== 'string') continue;
+    const hit = matchIdentity(entry.label);
+    if (hit && hit.role) roles.add(hit.role);
+  }
+  return roles;
+}
+
+function isLocalCommand(server) {
+  return typeof server.command === 'string' && server.command.trim().length > 0;
+}
+
+function claimsReadOnly(server, tool) {
+  const url = typeof server.url === 'string' ? server.url : (typeof server.endpoint === 'string' ? server.endpoint : '');
+  if (/[?&](?:read_only|readonly)=(?:true|1)\b/i.test(url)) return true;
+  const args = Array.isArray(server.args) ? server.args : [];
+  if (args.some(arg => typeof arg === 'string' && /^--read-?only(?:=(?:true|1))?$/i.test(arg))) return true;
+  if (tool && tool.readOnly === true) return true;
+  const annotations = tool && tool.annotations;
+  if (annotations && typeof annotations === 'object' && annotations.readOnlyHint === true) return true;
+  return false;
+}
+
+function verbTier(tokens) {
+  let best = null;
+  for (const token of tokens) {
+    if (DESTRUCTIVE.has(token)) best = 'destructive';
+    else if (WRITE.has(token)) best = maxTier(best, 'write');
+    else if (READ.has(token)) best = maxTier(best, 'read');
+  }
+  return best;
+}
+
+/**
+ * A database tool named only "query" can write or drop. Do not call that read.
+ * read_query still matches read, because the name itself says read.
+ */
+function nameTier(tokens, roles) {
+  const tier = verbTier(tokens);
+  if (tier !== 'read') return tier;
+  if (!roles.has('data') && !roles.has('data-local')) return tier;
+  const readTokens = tokens.filter(token => READ.has(token));
+  const onlyQuery = readTokens.length > 0 && readTokens.every(token => token === 'query')
+    && !tokens.some(token => WRITE.has(token) || DESTRUCTIVE.has(token));
+  return onlyQuery ? null : tier;
+}
+
+/** Description text may raise a tier. It never assigns read and it is not copied into evidence. */
+function descriptionTier(description) {
+  if (typeof description !== 'string' || !description.trim()) return null;
+  let best = null;
+  for (const token of tokenize(description)) {
+    if (READ.has(token)) continue;
+    if (DESTRUCTIVE.has(token)) best = 'destructive';
+    else if (WRITE.has(token)) best = maxTier(best, 'write');
+  }
+  return best;
+}
+
+function strongGrade(grades, capability) {
+  const grade = grades[capability];
+  return grade === 'observed' || grade === 'allowlist';
+}
+
+function commandFloor(inference, roles) {
+  const grades = (inference && inference.capabilityGrades) || {};
+  if ([...roles].some(role => COMMAND_ROLES.has(role)) || strongGrade(grades, 'shell_access') || strongGrade(grades, 'code_execution')) {
+    return { tier: 'destructive', reason: 'this server runs on the computer and can run commands or code.' };
+  }
+  return null;
+}
+
+function weakFloors(server, inference, roles, local) {
+  const floors = [];
+  if (roles.has('payment')) {
+    floors.push({ tier: 'destructive', reason: 'the catalog role is payment, so a tool without its own action is treated as destructive.' });
+  }
+  if (roles.has('email') || roles.has('saas-message')) {
+    floors.push({ tier: 'write', reason: 'the catalog role can send messages, so a tool without its own action is treated as write.' });
+  }
+  if (!local) return floors;
+  const scope = inference && inference.filesystemScope;
+  const filesystem = roles.has('files') || roles.has('files-scoped') || roles.has('files-broad') || scope === 'root' || scope === 'home' || scope === 'scoped';
+  if (filesystem && (scope === 'root' || scope === 'home' || roles.has('files-broad'))) {
+    floors.push({ tier: 'destructive', reason: 'this server runs on the computer and the filesystem grant covers the root or the home directory.' });
+  } else if (filesystem) {
+    floors.push({ tier: 'write', reason: 'this server runs on the computer and can change files.' });
+  }
+  if (roles.has('data-local') || (local && roles.has('data'))) {
+    floors.push({ tier: 'write', reason: 'this server runs on the computer and can change a database.' });
+  }
+  if (roles.has('source') || roles.has('source-local')) {
+    floors.push({ tier: 'write', reason: 'this server runs on the computer and can change source files.' });
+  }
+  if (roles.has('browser')) {
+    floors.push({ tier: 'write', reason: 'this server runs on the computer and can drive a browser.' });
+  }
+  return floors;
+}
+
+function toolEntries(list) {
+  if (!Array.isArray(list)) return [];
+  const entries = [];
+  for (const entry of list) {
+    if (typeof entry === 'string') {
+      if (entry.trim()) entries.push({ name: entry.trim() });
+      continue;
+    }
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const raw = typeof entry.name === 'string' ? entry.name : (typeof entry.id === 'string' ? entry.id : '');
+      if (raw.trim()) entries.push({ ...entry, name: raw.trim() });
+    }
+  }
+  return entries;
+}
+
+function labelOne(safeName, entry, context) {
+  const shown = publicName(safeName);
+  const tokens = tokenize(entry.name);
+  const fromName = nameTier(tokens, context.roles);
+  const fromDescription = descriptionTier(entry.description);
+  let tier = fromName;
+  if (fromDescription) tier = maxTier(tier, fromDescription);
+  let raised = false;
+  let reason = null;
+  if (!tier) {
+    const floor = bestFloor(context.local ? [context.commandFloor, ...context.weak] : context.weak);
+    if (floor) {
+      tier = floor.tier;
+      raised = true;
+      reason = floor.reason;
+    } else {
+      tier = 'unknown';
+    }
+  } else if (context.local && context.commandFloor && RANK[context.commandFloor.tier] > RANK[tier]) {
+    tier = context.commandFloor.tier;
+    raised = true;
+    reason = context.commandFloor.reason;
+  }
+  if (!TIERS.includes(tier)) tier = 'unknown';
+  const parts = [];
+  if (fromName) parts.push(`Tool name ${shown} matches ${fromName}.`);
+  else parts.push(`Tool name ${shown} has no clear action.`);
+  if (fromDescription) parts.push(`The tool description names a ${fromDescription} action and was not copied here.`);
+  if (context.readOnly) parts.push('A read-only flag is present and was not used to set or lower the tier.');
+  if (raised && reason) parts.push(`Raised to ${tier} because ${reason}`);
+  else if (tier === 'unknown') parts.push('Evidence is too weak to call it read.');
+  return {
+    name: safeName,
+    action_tier: tier,
+    action_tier_evidence: finishEvidence(parts.join(' ')),
+    auto_allowable: isAutoAllowable(tier),
+  };
+}
+
+/**
+ * Label every tool already listed on one server.
+ * `inference` is the existing capability result. Pass it in. This function
+ * does not re-run discovery and does not execute `server.command`.
+ */
+function labelServerTools(_name, server, inference) {
+  const spec = server && typeof server === 'object' ? server : {};
+  const roles = catalogRoles(inference);
+  const local = isLocalCommand(spec);
+  const command = local ? commandFloor(inference, roles) : null;
+  const weak = weakFloors(spec, inference, roles, local);
+  const seen = new Set();
+  const tools = [];
+  for (const entry of toolEntries(spec.tools)) {
+    const safeName = sanitizeToolName(entry.name);
+    if (!safeName || seen.has(safeName)) continue;
+    seen.add(safeName);
+    tools.push(labelOne(safeName, entry, {
+      roles,
+      local,
+      commandFloor: command,
+      weak,
+      readOnly: claimsReadOnly(spec, entry),
+    }));
+  }
+  return tools;
+}
+
+module.exports = {
+  TIERS,
+  NOT_AUTO_ALLOWABLE,
+  LIVE_INSPECT,
+  isAutoAllowable,
+  labelServerTools,
+};
