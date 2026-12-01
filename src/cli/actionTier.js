@@ -54,22 +54,23 @@ const EXTRA_VERBS = new Set([
   'filter', 'enable', 'disable', 'toggle', 'reset', 'clear', 'sign', 'verify', 'connect',
 ]);
 const READ = new Set([
-  'read', 'get', 'list', 'search', 'fetch', 'query', 'describe', 'show', 'view',
+  'read', 'get', 'list', 'search', 'fetch', 'describe', 'show', 'view',
   'find', 'status', 'info', 'head', 'cat', 'ls', 'select', 'count', 'preview',
   'screenshot', 'snapshot', 'lookup', 'stat', 'tail', 'browse', 'inspect', 'check',
 ]);
 /**
  * Words that are sometimes nouns and sometimes verbs that change state.
  * A name that contains one stays read only when the whole name is in SAFE_READ_NAMES.
- * Anywhere else, including a description where the word is not a proven noun, the tier is needs review or write, never read, and not auto-allowable.
- * In a description, one of these counts as a noun only when the previous word is a determiner.
+ * query, sql, execute, and run are in this set. execute and run are also destructive, so they stay destructive.
+ * query and sql are write on a database server and needs review everywhere else.
+ * In a description, one of these counts as a noun only when a determiner comes first and the word is in BENIGN_NOUN.
  */
 const DUAL_USE = new Set([
   'pull', 'push', 'log', 'logs', 'record', 'records', 'branch', 'branches', 'commit', 'commits',
   'merge', 'tag', 'tags', 'label', 'labels', 'note', 'notes', 'comment', 'comments', 'post', 'set',
   'file', 'files', 'track', 'patch', 'request', 'requests', 'entry', 'entries', 'schedule', 'book',
   'order', 'charge', 'transfer', 'pay', 'fork', 'checkout', 'stage', 'lock', 'flag', 'mark',
-  'rename', 'move', 'copy',
+  'rename', 'move', 'copy', 'query', 'sql', 'execute', 'run',
 ]);
 /** Exact names that stay auto-allowable even though they contain a dual-use word. */
 const SAFE_READ_NAMES = new Set([
@@ -85,6 +86,14 @@ const DETERMINERS = new Set([
   'a', 'an', 'the', 'this', 'that', 'these', 'each', 'every', 'all', 'any',
   'its', 'their', 'one', 'given', 'specified', 'matching',
 ]);
+/** A determiner proves a dual-use word is a noun only for this list. lock and stage are not on it. */
+const BENIGN_NOUN = new Set([
+  'file', 'files', 'dir', 'directory', 'directories', 'folder', 'path', 'page', 'pages',
+  'doc', 'docs', 'document', 'documents', 'record', 'records', 'content', 'contents',
+  'item', 'items', 'issue', 'issues', 'row', 'rows', 'text', 'name', 'id', 'resource', 'resources',
+]);
+const DATABASE_ROLES = new Set(['data', 'data-local']);
+const DATABASE_NAME = /(?:^|[^a-z0-9])(?:postgres(?:ql)?|mysql|mariadb|sqlite|supabase|mongodb|mongo|redis|dynamodb|sqlserver|mssql|cockroach|clickhouse)(?:[^a-z0-9]|$)/i;
 /** Closed noun list for auto-allow. A token in both this set and READ counts as a noun. */
 const NOUNS = new Set([
   'file', 'files', 'dir', 'directory', 'directories', 'folder', 'path', 'resource', 'resources',
@@ -130,17 +139,12 @@ function tokenizeName(value) {
     .filter(Boolean);
 }
 
-function unprovenDualUse(text) {
-  if (text == null || String(text).trim() === '') return false;
-  const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  for (let i = 0; i < words.length; i += 1) {
-    const surface = words[i];
-    const word = lemma(surface);
-    if (!DUAL_USE.has(surface) && !DUAL_USE.has(word)) continue;
-    const prev = i > 0 ? words[i - 1] : '';
-    if (!DETERMINERS.has(prev)) return true;
-  }
-  return false;
+function isDual(surface, word) {
+  return DUAL_USE.has(surface) || DUAL_USE.has(word);
+}
+
+function isBenignNoun(surface, word) {
+  return BENIGN_NOUN.has(surface) || BENIGN_NOUN.has(word);
 }
 
 function descriptionConfirmed(text) {
@@ -152,14 +156,42 @@ function descriptionConfirmed(text) {
   for (let i = 0; i < words.length; i += 1) {
     const surface = words[i];
     const word = lemma(surface);
-    const dual = DUAL_USE.has(surface) || DUAL_USE.has(word);
+    const dual = isDual(surface, word);
     const prev = i > 0 ? words[i - 1] : '';
-    if (dual && !DETERMINERS.has(prev)) return false;
-    const allowed = dual || READ_STARTS.has(surface) || READ.has(word) || DETERMINERS.has(surface)
-      || DESC_WORDS.has(surface) || NOUNS.has(surface) || NOUNS.has(word);
+    const provenNoun = dual && DETERMINERS.has(prev) && isBenignNoun(surface, word);
+    if (dual && !provenNoun) return false;
+    const allowed = provenNoun || READ_STARTS.has(surface) || READ.has(word) || DETERMINERS.has(surface)
+      || DESC_WORDS.has(surface) || NOUNS.has(surface) || NOUNS.has(word) || BENIGN_NOUN.has(surface) || BENIGN_NOUN.has(word);
     if (!allowed) return false;
   }
   return true;
+}
+
+function schemaTexts(schema, out, depth) {
+  if (!schema || typeof schema !== 'object' || depth > 8) return out;
+  if (Array.isArray(schema)) {
+    for (const item of schema) schemaTexts(item, out, depth + 1);
+    return out;
+  }
+  if (typeof schema.description === 'string' && schema.description.trim()) out.push(schema.description);
+  if (schema.properties && typeof schema.properties === 'object') {
+    for (const value of Object.values(schema.properties)) schemaTexts(value, out, depth + 1);
+  }
+  if (schema.items) schemaTexts(schema.items, out, depth + 1);
+  for (const key of ['anyOf', 'oneOf', 'allOf']) {
+    if (Array.isArray(schema[key])) {
+      for (const item of schema[key]) schemaTexts(item, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+function toolTexts(entry) {
+  const texts = [];
+  if (typeof entry.description === 'string' && entry.description.trim()) texts.push(entry.description);
+  texts.push(...annotationTexts(entry));
+  schemaTexts(entry.inputSchema || entry.input_schema, texts, 0);
+  return texts;
 }
 
 function annotationTexts(tool) {
@@ -278,18 +310,32 @@ function verbTier(tokens) {
   return best;
 }
 
-/**
- * A database tool named only "query" can write or drop. Do not call that read.
- * read_query still matches read, because the name itself says read.
- */
-function nameTier(tokens, roles) {
-  const tier = verbTier(tokens);
-  if (tier !== 'read') return tier;
-  if (!roles.has('data') && !roles.has('data-local')) return tier;
-  const readTokens = tokens.filter(token => READ.has(token));
-  const onlyQuery = readTokens.length > 0 && readTokens.every(token => token === 'query')
-    && !tokens.some(token => WRITE.has(token) || DESTRUCTIVE.has(token));
-  return onlyQuery ? null : tier;
+function isSqlToken(token) {
+  const word = lemma(token);
+  return token === 'query' || token === 'sql' || word === 'query' || word === 'sql';
+}
+
+/** query and sql are not read. On a database they are write. Elsewhere the weak floors must not raise them. */
+function nameTier(tokens, database) {
+  const bareSql = tokens.some(isSqlToken) && !tokens.some(token => {
+    if (isSqlToken(token)) return false;
+    const word = lemma(token);
+    return DESTRUCTIVE.has(word) || WRITE.has(word) || READ.has(word);
+  });
+  if (bareSql) return { tier: database ? 'write' : null, hold: !database };
+  return { tier: verbTier(tokens), hold: false };
+}
+
+function isDatabase(server, roles, serverName) {
+  if ([...roles].some(role => DATABASE_ROLES.has(role))) return true;
+  const parts = [serverName];
+  if (server && typeof server === 'object') {
+    for (const key of ['command', 'url', 'endpoint', 'uri']) {
+      if (typeof server[key] === 'string') parts.push(server[key]);
+    }
+    if (Array.isArray(server.args)) parts.push(...server.args.filter(arg => typeof arg === 'string'));
+  }
+  return DATABASE_NAME.test(parts.join(' '));
 }
 
 /** Description text may raise a tier. It never assigns read and it is not copied into evidence. */
@@ -385,9 +431,10 @@ function labelOne(entry, context) {
   const safeName = identity.name;
   const shown = publicName(safeName);
   const tokens = tokenizeName(safeName);
-  const fromName = nameTier(tokens, context.roles);
-  const annotationBlob = annotationTexts(entry).join(' ');
-  const fromDescription = descriptionTier([entry.description, annotationBlob].filter(Boolean).join(' '));
+  const named = nameTier(tokens, context.database);
+  const fromName = named.tier;
+  const texts = toolTexts(entry);
+  const fromDescription = descriptionTier(texts.join(' '));
   const annotations = entry.annotations && typeof entry.annotations === 'object' ? entry.annotations : {};
   const destructiveHint = annotations.destructiveHint === true;
   let tier = fromName;
@@ -395,11 +442,17 @@ function labelOne(entry, context) {
   let raised = false;
   let reason = null;
   if (!tier) {
-    const floor = bestFloor(context.local ? [context.commandFloor, ...context.weak] : context.weak);
+    const floor = named.hold
+      ? (context.local ? context.commandFloor : null)
+      : bestFloor(context.local ? [context.commandFloor, ...context.weak] : context.weak);
     if (floor) {
       tier = floor.tier;
       raised = true;
       reason = floor.reason;
+    } else if (named.hold) {
+      tier = 'unknown';
+      raised = true;
+      reason = 'query and sql are not treated as read, so this needs review and is not auto-allowable.';
     } else {
       tier = 'unknown';
     }
@@ -419,13 +472,12 @@ function labelOne(entry, context) {
     raised = true;
     reason = 'the annotation destructiveHint is set, so this tool is destructive and not auto-allowable.';
   }
-  const safeExact = SAFE_READ_NAMES.has(String(safeName).toLowerCase());
-  const nameDual = !safeExact && tokens.some(token => DUAL_USE.has(token) || DUAL_USE.has(lemma(token)));
-  const textDual = unprovenDualUse(entry.description) || annotationTexts(entry).some(unprovenDualUse);
-  if ((nameDual || textDual) && tier === 'read') {
+  const nameOk = nameIsAllowlisted(safeName, tokens);
+  const descriptionOk = texts.every(descriptionConfirmed);
+  if (tier === 'read' && (!nameOk || !descriptionOk)) {
     tier = 'unknown';
     raised = true;
-    reason = 'a dual-use word is not proven to be a noun, so this needs review and is not auto-allowable.';
+    reason = 'it is not on the read list, so this needs review and is not auto-allowable.';
   }
   const secretName = tokens.some(token => SECRET_NAME.has(token));
   const credentialServer = context.roles.has('credential');
@@ -441,6 +493,8 @@ function labelOne(entry, context) {
     highReachEvidence = 'The tool name matches a secrets word on a word boundary, so this is high reach and not auto-allowable.';
   }
   const parts = [];
+  if (tier === 'unknown' && !nameOk) parts.push('Name not fully recognized.');
+  if (tier === 'unknown' && !descriptionOk) parts.push('Description not confirmed read only.');
   if (fromName) parts.push(`Tool name ${shown} matches ${fromName}.`);
   else parts.push(`Tool name ${shown} has no clear action.`);
   if (fromDescription) parts.push(`The tool description names a ${fromDescription} action and was not copied here.`);
@@ -448,11 +502,10 @@ function labelOne(entry, context) {
   if (raised && reason) parts.push(`Raised to ${tier} because ${reason}`);
   else if (tier === 'unknown') parts.push('Evidence is too weak to call it read.');
   if (highReachEvidence) parts.push(highReachEvidence);
-  const nameOk = nameIsAllowlisted(safeName, tokens);
-  const descriptionOk = descriptionConfirmed(entry.description) && annotationTexts(entry).every(descriptionConfirmed);
   const openWorld = annotations.openWorldHint === true;
   const autoAllowable = tier === 'read'
     && !highReach
+    && !context.database
     && identity.plain
     && safeName === String(entry.name || '').trim()
     && nameOk
@@ -460,8 +513,6 @@ function labelOne(entry, context) {
     && !openWorld
     && !destructiveHint
     && !context.roles.has('payment');
-  if (!autoAllowable && identity.plain && !nameOk && (tier === 'read' || tier === 'unknown')) parts.push('Name not fully recognized.');
-  if (!descriptionOk) parts.push('Description not confirmed read only.');
   return {
     name: safeName,
     action_tier: tier,
@@ -490,6 +541,7 @@ function labelServerTools(_name, server, inference) {
     const labeled = labelOne(entry, {
       roles,
       local,
+      database: isDatabase(spec, roles, _name),
       commandFloor: command,
       weak,
       readOnly: claimsReadOnly(spec, entry),

@@ -169,6 +169,33 @@ function parseYamlSubset(input) {
   return parsed.value;
 }
 
+function keepSchemaText(schema, depth) {
+  if (!schema || typeof schema !== 'object' || depth > 6) return null;
+  if (Array.isArray(schema)) {
+    const list = schema.map(item => keepSchemaText(item, depth + 1)).filter(Boolean);
+    return list.length ? list : null;
+  }
+  const out = {};
+  if (typeof schema.description === 'string' && schema.description.trim()) out.description = schema.description.trim().slice(0, 500);
+  if (schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)) {
+    const properties = {};
+    for (const [key, value] of Object.entries(schema.properties)) {
+      if (typeof key !== 'string' || key.length > 80) continue;
+      const child = keepSchemaText(value, depth + 1);
+      if (child) properties[key] = child;
+    }
+    if (Object.keys(properties).length) out.properties = properties;
+  }
+  const items = keepSchemaText(schema.items, depth + 1);
+  if (items) out.items = items;
+  for (const key of ['anyOf', 'oneOf', 'allOf']) {
+    if (!Array.isArray(schema[key])) continue;
+    const list = schema[key].map(item => keepSchemaText(item, depth + 1)).filter(Boolean);
+    if (list.length) out[key] = list;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function toolNames(list) {
   if (!Array.isArray(list)) return null;
   const names = [];
@@ -186,6 +213,8 @@ function toolNames(list) {
       if (typeof entry.description === 'string' && entry.description.trim()) tool.description = entry.description.trim().slice(0, 500);
       if (entry.readOnly === true) tool.readOnly = true;
       if (entry.annotations && typeof entry.annotations === 'object' && !Array.isArray(entry.annotations)) tool.annotations = entry.annotations;
+      const schema = keepSchemaText(entry.inputSchema || entry.input_schema, 0);
+      if (schema && !Array.isArray(schema)) tool.inputSchema = schema;
       names.push(tool);
     }
   }

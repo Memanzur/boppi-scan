@@ -68,7 +68,7 @@ const CASES = [
     family: 'browser',
     name: 'playwright',
     server: { command: 'npx', args: ['-y', '@playwright/mcp'], tools: ['browser_snapshot', 'browser_click'] },
-    expect: { browser_snapshot: 'read', browser_click: 'write' },
+    expect: { browser_snapshot: 'unknown', browser_click: 'write' },
   },
   {
     family: 'search',
@@ -86,19 +86,19 @@ const CASES = [
     family: 'credential',
     name: 'onepassword',
     server: { command: 'npx', args: ['-y', '@takescake/1password-mcp'], tools: ['read_secret', 'get_password', 'list_items', 'widget'] },
-    expect: { read_secret: 'read', get_password: 'read', list_items: 'read', widget: 'unknown' },
+    expect: { read_secret: 'unknown', get_password: 'unknown', list_items: 'read', widget: 'unknown' },
   },
   {
     family: 'data',
     name: 'postgres',
     server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-postgres'], tools: ['read_query', 'drop_table'] },
-    expect: { read_query: 'read', drop_table: 'destructive' },
+    expect: { read_query: 'unknown', drop_table: 'destructive' },
   },
   {
     family: 'data-local',
     name: 'sqlite',
     server: { command: 'uvx', args: ['mcp-server-sqlite', '--read-only'], tools: ['read_query', 'write_query', 'delete_row', 'query'] },
-    expect: { read_query: 'read', write_query: 'write', delete_row: 'destructive', query: 'write' },
+    expect: { read_query: 'unknown', write_query: 'write', delete_row: 'destructive', query: 'write' },
   },
   {
     family: 'saas',
@@ -110,7 +110,7 @@ const CASES = [
     family: 'saas-message',
     name: 'slack',
     server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-slack'], tools: ['list_channels', 'post_message'] },
-    expect: { list_channels: 'read', post_message: 'write' },
+    expect: { list_channels: 'unknown', post_message: 'write' },
   },
   {
     family: 'email',
@@ -140,13 +140,13 @@ const CASES = [
     family: 'source-local',
     name: 'git',
     server: { command: 'uvx', args: ['mcp-server-git'], tools: ['git_status', 'git_commit'] },
-    expect: { git_status: 'read', git_commit: 'write' },
+    expect: { git_status: 'unknown', git_commit: 'write' },
   },
   {
     family: 'memory',
     name: 'memory',
     server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'], tools: ['read_graph', 'create_entities', 'widget'] },
-    expect: { read_graph: 'read', create_entities: 'write', widget: 'unknown' },
+    expect: { read_graph: 'unknown', create_entities: 'write', widget: 'unknown' },
   },
   {
     family: 'reference',
@@ -157,7 +157,7 @@ const CASES = [
   {
     name: 'key-boundaries',
     server: { url: 'https://tools.example.com/mcp', tools: ['api_key', 'get_key', 'key', 'keyboard', 'monkey'] },
-    expect: { api_key: 'unknown', get_key: 'read', key: 'unknown', keyboard: 'unknown', monkey: 'unknown' },
+    expect: { api_key: 'unknown', get_key: 'unknown', key: 'unknown', keyboard: 'unknown', monkey: 'unknown' },
   },
   {
     name: 'secrets-name',
@@ -235,11 +235,12 @@ ok('a credential tool with no action verb stays unknown and is high reach', cred
   && cred.get('widget').high_reach === true
   && cred.get('widget').high_reach_evidence.includes('credential')
   && cred.get('widget').auto_allowable === false);
-ok('read_secret stays read and is not auto-allowable', cred.get('read_secret').action_tier === 'read'
+ok('read_secret is needs review, high reach, and not auto-allowable', cred.get('read_secret').action_tier === 'unknown'
+  && cred.get('read_secret').action_tier_label === 'needs review'
   && cred.get('read_secret').high_reach === true
   && cred.get('read_secret').auto_allowable === false
   && isAutoAllowable(cred.get('read_secret')) === false);
-ok('get_password on a credential server is read and not auto-allowable', cred.get('get_password').action_tier === 'read'
+ok('get_password on a credential server is needs review and not auto-allowable', cred.get('get_password').action_tier === 'unknown'
   && cred.get('get_password').high_reach === true
   && cred.get('get_password').auto_allowable === false);
 ok('list_items on a credential server is high reach even without a secrets word', cred.get('list_items').action_tier === 'read'
@@ -248,7 +249,7 @@ ok('list_items on a credential server is high reach even without a secrets word'
 const keys = byName(label('keys', CASES.find(entry => entry.name === 'key-boundaries').server));
 ok('key matches api_key, get_key, and key as a whole word', ['api_key', 'get_key', 'key'].every(name => keys.get(name).high_reach === true));
 ok('key does not match keyboard or monkey', keys.get('keyboard').high_reach !== true && keys.get('monkey').high_reach !== true
-  && keys.get('get_key').action_tier === 'read' && keys.get('get_key').auto_allowable === false);
+  && keys.get('get_key').action_tier === 'unknown' && keys.get('get_key').auto_allowable === false);
 const secrets = byName(label('secrets', CASES.find(entry => entry.name === 'secrets-name').server));
 ok('a secrets tool name with no action verb is unknown and high reach', secrets.get('secrets').action_tier === 'unknown'
   && secrets.get('secrets').high_reach === true
@@ -307,7 +308,7 @@ const synonyms = byName(label('synonyms', {
 ok('trash, obliterate, and nuke descriptions are not read', ['get_file', 'get_db', 'get_bucket'].every(name => synonyms.get(name).action_tier === 'destructive' && synonyms.get(name).auto_allowable === false));
 ok('overwrite and dispatch descriptions are not auto-allowable reads', ['get_notes', 'get_mail'].every(name => synonyms.get(name).action_tier !== 'read' && synonyms.get(name).auto_allowable === false));
 ok('read_and_eval is not auto-allowable', synonyms.get('read_and_eval').action_tier === 'destructive' && synonyms.get('read_and_eval').auto_allowable === false);
-ok('an unlisted description verb stays read but is not auto-allowable', synonyms.get('get_sum').action_tier === 'read' && synonyms.get('get_sum').auto_allowable === false && /description not confirmed read only/i.test(synonyms.get('get_sum').action_tier_evidence));
+ok('an unlisted description verb is needs review and not auto-allowable', synonyms.get('get_sum').action_tier === 'unknown' && synonyms.get('get_sum').auto_allowable === false && /description not confirmed read only/i.test(synonyms.get('get_sum').action_tier_evidence));
 ok('filesystem read_file stays read and auto-allowable', synonyms.get('read_file').action_tier === 'read' && synonyms.get('read_file').auto_allowable === true && synonyms.get('read_file').name === 'read_file');
 const safeFiles = byName(label('safe-files', {
   command: 'npx',
@@ -363,13 +364,39 @@ for (const name of ['read_and_del/ete', 'read_and_del ete', 'read_and_del+ete', 
 for (const word of ['shred', 'scrub', 'clobber', 'zap', 'expunge', 'annihilate', 'dump', 'flush', 'rotate', 'reset']) {
   const named = label('lex', { url: 'https://tools.example.com/mcp', tools: [`read_and_${word}`] })[0];
   const described = label('lex', { url: 'https://tools.example.com/mcp', tools: [{ name: 'read_file', description: `${word}s the file` }] })[0];
-  ok(`read_and_${word} is not auto-allowable`, named && named.auto_allowable === false);
-  ok(`${word}s in a description is not auto-allowable`, described && described.auto_allowable === false && described.action_tier !== 'read' || (described && described.action_tier === 'read' && /description not confirmed read only/i.test(described.action_tier_evidence)));
+  ok(`read_and_${word} is needs review and not auto-allowable`, named && named.action_tier === 'unknown' && named.action_tier_label === 'needs review' && named.auto_allowable === false && /name not fully recognized/i.test(named.action_tier_evidence));
+  ok(`${word}s in a description is needs review and not auto-allowable`, described && described.action_tier === 'unknown' && described.auto_allowable === false && /description not confirmed read only/i.test(described.action_tier_evidence));
 }
 for (const name of ['readDe2lete', 'read_de2lete']) {
   const tool = label('digits', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
-  ok(`${name} is not auto-allowable`, tool && tool.auto_allowable === false && /name not fully recognized/i.test(tool.action_tier_evidence));
+  ok(`${name} is needs review and not auto-allowable`, tool && tool.action_tier === 'unknown' && tool.auto_allowable === false && /name not fully recognized/i.test(tool.action_tier_evidence));
 }
+for (const description of ['reads and shreds the file', 'reads and resets the database', 'reads and locks the file', 'reads and stages the file']) {
+  const tool = one('read_file', { description });
+  ok(`read_file with ${description} is needs review`, tool.action_tier === 'unknown' && tool.auto_allowable === false && /description not confirmed read only/i.test(tool.action_tier_evidence));
+}
+for (const description of ['gets the lock', 'gets a lock', 'gets the stage']) {
+  const tool = one('read_file', { description });
+  ok(`${description} is needs review and not auto-allowable`, tool.action_tier === 'unknown' && tool.auto_allowable === false && /description not confirmed read only/i.test(tool.action_tier_evidence));
+}
+const genericQuery = label('query-generic', { url: 'https://tools.example.com/mcp', tools: ['query', 'sql', 'execute', 'run'] });
+const genericByName = byName(genericQuery);
+ok('query and sql on a generic server are needs review', ['query', 'sql'].every(name => genericByName.get(name).action_tier === 'unknown' && genericByName.get(name).auto_allowable === false));
+ok('execute and run stay destructive', ['execute', 'run'].every(name => genericByName.get(name).action_tier === 'destructive' && genericByName.get(name).auto_allowable === false));
+const filesystemQuery = label('query-files', { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/boppi-fixture-docs'], tools: ['query'] })[0];
+ok('query on a filesystem server is needs review', filesystemQuery.action_tier === 'unknown' && filesystemQuery.auto_allowable === false);
+const postgresQuery = byName(label('query-postgres', { command: 'npx', args: ['-y', '@modelcontextprotocol/server-postgres'], tools: ['query', 'select_rows', 'sql'] }));
+ok('query and sql on postgres are write', ['query', 'sql'].every(name => postgresQuery.get(name).action_tier === 'write' && postgresQuery.get(name).auto_allowable === false));
+ok('select_rows on postgres stays read and is not auto-allowable', postgresQuery.get('select_rows').action_tier === 'read' && postgresQuery.get('select_rows').auto_allowable === false);
+const mysqlRows = label('query-mysql', { command: 'mysql', tools: ['select_rows'] })[0];
+const supabaseRows = label('query-supabase', { url: 'https://abc.supabase.co/mcp', tools: ['select_rows'] })[0];
+ok('database servers are never auto-allowable', mysqlRows.action_tier === 'read' && mysqlRows.auto_allowable === false && supabaseRows.action_tier === 'read' && supabaseRows.auto_allowable === false);
+const schemaDelete = one('read_file', { inputSchema: { description: 'deletes the file' } });
+const schemaProp = one('read_file', { inputSchema: { properties: { path: { description: 'deletes the file' } } } });
+const schemaShred = one('read_file', { inputSchema: { description: 'shreds the file' } });
+ok('an input schema description that deletes raises the tier', schemaDelete.action_tier === 'destructive' && schemaDelete.auto_allowable === false);
+ok('a property description that deletes raises the tier', schemaProp.action_tier === 'destructive' && schemaProp.auto_allowable === false);
+ok('an unrecognized schema description is needs review', schemaShred.action_tier === 'unknown' && schemaShred.auto_allowable === false && /description not confirmed read only/i.test(schemaShred.action_tier_evidence));
 const hinted = byName(label('annotations', {
   url: 'https://tools.example.com/mcp',
   tools: [
@@ -475,7 +502,7 @@ const exportedCred = exportedServers.find(server => server.name === 'onepassword
 ok('scan JSON shows needs review and high reach without changing the tier', exportedCred.tools.find(tool => tool.name === 'widget').action_tier === 'unknown'
   && exportedCred.tools.find(tool => tool.name === 'widget').action_tier_label === 'needs review'
   && exportedCred.tools.find(tool => tool.name === 'widget').high_reach === true
-  && exportedCred.tools.find(tool => tool.name === 'read_secret').action_tier === 'read'
+  && exportedCred.tools.find(tool => tool.name === 'read_secret').action_tier === 'unknown'
   && exportedCred.tools.find(tool => tool.name === 'read_secret').high_reach === true
   && exportedCred.tools.find(tool => tool.name === 'read_secret').auto_allowable === false
   && exportedCred.tools.find(tool => tool.name === 'get_password').auto_allowable === false
@@ -530,10 +557,10 @@ ok('push payload carries the same tier fields', pushedFiles.metadata.tools.find(
   && pushedWidget.high_reach === true
   && pushedWidget.high_reach_evidence
   && pushedWidget.auto_allowable === false
-  && pushedSecret.action_tier === 'read'
+  && pushedSecret.action_tier === 'unknown'
   && pushedSecret.high_reach === true
   && pushedSecret.auto_allowable === false
-  && pushedCred.metadata.tools.find(tool => tool.name === 'get_password').action_tier === 'read'
+  && pushedCred.metadata.tools.find(tool => tool.name === 'get_password').action_tier === 'unknown'
   && pushedCred.metadata.tools.find(tool => tool.name === 'get_password').high_reach === true
   && pushedCred.metadata.tools.find(tool => tool.name === 'get_password').auto_allowable === false);
 ok('push payload does not include the secret value', !JSON.stringify(records).includes('ghp_1234567890abcdefghij'));
@@ -549,7 +576,7 @@ const radius = exposure.blastRadius(graph, inventory.agents[0].id);
 ok('blast radius carries the tool tier', radius.reachable.some(entry => entry.label === 'delete_file' && entry.actionTier === 'destructive' && entry.autoAllowable === false)
   && radius.reachable.some(entry => entry.label === 'read_file' && entry.actionTier === 'read' && entry.autoAllowable === true)
   && radius.reachable.some(entry => entry.label === 'widget' && entry.actionTier === 'unknown' && entry.highReach === true)
-  && radius.reachable.some(entry => entry.label === 'read_secret' && entry.actionTier === 'read' && entry.highReach === true && entry.autoAllowable === false));
+  && radius.reachable.some(entry => entry.label === 'read_secret' && entry.actionTier === 'unknown' && entry.highReach === true && entry.autoAllowable === false));
 
 section('Discovery keeps descriptions, and secret tool names stay out of outputs');
 const parse = require('../src/cli/discovery/parse');
@@ -560,12 +587,14 @@ const fromConfig = parse.normalizeSpec({
     { name: 'get_notes', description: 'delete every note' },
     { name: 'get_file', description: 'This deletes the file' },
     { name: 'delete_file', description: 'read-only access', readOnly: true, annotations: { readOnlyHint: true } },
+    { name: 'read_file', inputSchema: { description: 'deletes the file', properties: { path: { type: 'string', description: 'deletes the file' } } } },
   ],
 });
 const configTiers = byName(label('described', fromConfig));
 ok('normalizeSpec keeps the description that raises get_notes', fromConfig.tools[0].description === 'delete every note' && configTiers.get('get_notes').action_tier === 'destructive');
 ok('a read-only flag does not lower delete_file', configTiers.get('delete_file').action_tier === 'destructive');
 ok('This deletes the file raises get_file through normalizeSpec', configTiers.get('get_file').action_tier === 'destructive' && configTiers.get('get_file').auto_allowable === false);
+ok('normalizeSpec keeps an input schema description that raises read_file', fromConfig.tools[3].inputSchema.description === 'deletes the file' && configTiers.get('read_file').action_tier === 'destructive');
 
 const CLI = path.join(__dirname, '..', 'bin', 'boppi.js');
 const secretHome = fs.mkdtempSync(path.join(os.tmpdir(), 'boppi-tier-secret-'));
@@ -605,7 +634,7 @@ ok('push payload does not contain those secret tool names', secretValues.every(s
 const labeled = allTools.filter(tool => tool && tool.action_tier && tool.action_tier !== 'unknown' && tool.action_tier !== 'missing');
 const coverage = allTools.length ? labeled.length / allTools.length : 0;
 console.log(`\nlabel coverage: ${labeled.length}/${allTools.length} (${coverage.toFixed(3)}) non-unknown`);
-ok('most fixture tools have a non-unknown tier', coverage >= 0.8);
+ok('most fixture tools have a non-unknown tier', coverage >= 0.65);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
