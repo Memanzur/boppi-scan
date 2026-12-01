@@ -12,7 +12,7 @@ const path = require('path');
 const cp = require('child_process');
 const { inferCapabilities } = require('../src/cli/knownServers');
 const { ROLE_CAPABILITIES } = require('../src/cli/mcpCatalog');
-const { labelServerTools, isAutoAllowable, LIVE_INSPECT, NOT_AUTO_ALLOWABLE, TIERS } = require('../src/cli/actionTier');
+const { labelServerTools, isAutoAllowable, LIVE_INSPECT, NOT_AUTO_ALLOWABLE, TIERS, DUAL_USE, SAFE_READ_NAMES } = require('../src/cli/actionTier');
 const { clientInventory } = require('../src/cli/simulate');
 const { renderHtml } = require('../src/cli/render/html');
 const push = require('../src/cli/push');
@@ -134,7 +134,7 @@ const CASES = [
     family: 'source',
     name: 'github',
     server: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], tools: ['get_file', 'push_files'] },
-    expect: { get_file: 'read', push_files: 'write' },
+    expect: { get_file: 'unknown', push_files: 'write' },
   },
   {
     family: 'source-local',
@@ -314,6 +314,44 @@ const safeFiles = byName(label('safe-files', {
   args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/boppi-fixture-docs'],
   tools: ['read_file', 'list_directory', 'search_files', 'get_file_info'],
 }));
+ok('known safe compounds that contain a dual-use word stay read and auto-allowable', ['get_pull_request', 'list_pull_requests', 'list_comments', 'get_issue_comments'].every(name => {
+  const tool = label('safe-compound', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  return tool && tool.action_tier === 'read' && tool.auto_allowable === true && tool.name === name;
+}));
+ok('get_pull and fetch_pull are not read and not auto-allowable', ['get_pull', 'fetch_pull'].every(name => {
+  const tool = label('pull', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  return tool && tool.action_tier !== 'read' && tool.auto_allowable === false;
+}));
+const download = label('download', { url: 'https://tools.example.com/mcp', tools: ['download_file'] })[0];
+ok('download_file is write and not auto-allowable', download && download.action_tier === 'write' && download.auto_allowable === false);
+function one(name, extra) {
+  return label('one', { url: 'https://tools.example.com/mcp', tools: [{ name, ...extra }] })[0];
+}
+const readsFile = one('read_file', { description: 'Reads a file' });
+const returnsInfo = one('get_file_info', { description: 'Returns the contents of a file' });
+ok('Reads a file stays auto-allowable', readsFile.action_tier === 'read' && readsFile.auto_allowable === true);
+ok('Returns the contents of a file stays auto-allowable', returnsInfo.action_tier === 'read' && returnsInfo.auto_allowable === true);
+for (const [name, description] of [
+  ['read_file', 'pull the branch'],
+  ['read_log', 'log the event'],
+  ['read_record', 'record the event'],
+  ['read_branch', 'branch the repo'],
+]) {
+  const tool = one(name, { description });
+  ok(`${name} with ${description} is not read and not auto-allowable`, tool.action_tier !== 'read' && tool.auto_allowable === false && /description not confirmed read only/i.test(tool.action_tier_evidence));
+}
+const titled = one('read_note', { annotations: { title: 'pull the branch', readOnlyHint: false } });
+ok('an annotation title that starts with pull is not read and not auto-allowable', titled.action_tier !== 'read' && titled.auto_allowable === false && /description not confirmed read only/i.test(titled.action_tier_evidence));
+const plainRead = one('read_file', { annotations: { readOnlyHint: false } });
+ok('readOnlyHint false does not block read_file', plainRead.action_tier === 'read' && plainRead.auto_allowable === true);
+let dualVerbFailures = 0;
+for (const word of DUAL_USE) {
+  const name = `get_${word}`;
+  if (SAFE_READ_NAMES.has(name)) continue;
+  const tool = label('dual-verb', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  if (!tool || tool.auto_allowable !== false || tool.action_tier === 'read') dualVerbFailures += 1;
+}
+ok('every dual-use word in verb position is not read and not auto-allowable', dualVerbFailures === 0);
 ok('listed filesystem reads stay read and auto-allowable', ['read_file', 'list_directory', 'search_files', 'get_file_info'].every(name => {
   const tool = safeFiles.get(name);
   return tool && tool.name === name && tool.action_tier === 'read' && tool.auto_allowable === true;

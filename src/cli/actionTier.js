@@ -42,8 +42,9 @@ const WRITE = new Set([
   'write', 'create', 'update', 'edit', 'append', 'put', 'patch', 'insert', 'upload',
   'send', 'post', 'publish', 'modify', 'set', 'add', 'rename', 'copy', 'commit',
   'push', 'merge', 'apply', 'upsert', 'reply', 'move', 'mkdir', 'checkout',
-  'comment', 'click', 'fill', 'navigate', 'overwrite', 'replace', 'mutate', 'dispatch',
+  'click', 'fill', 'navigate', 'overwrite', 'replace', 'mutate', 'dispatch',
   'broadcast', 'email', 'notify', 'message', 'approve', 'grant',
+  'download', 'sync', 'clone', 'export', 'load', 'import',
 ]);
 const EXTRA_VERBS = new Set([
   'compute', 'process', 'handle', 'generate', 'refresh', 'transform', 'convert', 'parse',
@@ -55,7 +56,34 @@ const EXTRA_VERBS = new Set([
 const READ = new Set([
   'read', 'get', 'list', 'search', 'fetch', 'query', 'describe', 'show', 'view',
   'find', 'status', 'info', 'head', 'cat', 'ls', 'select', 'count', 'preview',
-  'download', 'screenshot', 'snapshot', 'lookup', 'stat', 'tail', 'browse', 'inspect', 'check',
+  'screenshot', 'snapshot', 'lookup', 'stat', 'tail', 'browse', 'inspect', 'check',
+]);
+/**
+ * Words that are sometimes nouns and sometimes verbs that change state.
+ * A name that contains one stays read only when the whole name is in SAFE_READ_NAMES.
+ * Anywhere else, including a description where the word is not a proven noun, the tier is needs review or write, never read, and not auto-allowable.
+ * In a description, one of these counts as a noun only when the previous word is a determiner.
+ */
+const DUAL_USE = new Set([
+  'pull', 'push', 'log', 'logs', 'record', 'records', 'branch', 'branches', 'commit', 'commits',
+  'merge', 'tag', 'tags', 'label', 'labels', 'note', 'notes', 'comment', 'comments', 'post', 'set',
+  'file', 'files', 'track', 'patch', 'request', 'requests', 'entry', 'entries', 'schedule', 'book',
+  'order', 'charge', 'transfer', 'pay', 'fork', 'checkout', 'stage', 'lock', 'flag', 'mark',
+  'rename', 'move', 'copy',
+]);
+/** Exact names that stay auto-allowable even though they contain a dual-use word. */
+const SAFE_READ_NAMES = new Set([
+  'read_file', 'list_directory', 'search_files', 'get_file_info',
+  'get_pull_request', 'list_pull_requests', 'list_comments', 'get_issue_comments',
+]);
+const READ_STARTS = new Set([
+  'read', 'reads', 'return', 'returns', 'get', 'gets', 'list', 'lists', 'show', 'shows',
+  'search', 'searches', 'fetch', 'fetches', 'retrieve', 'retrieves', 'describe', 'describes',
+  'find', 'finds', 'count', 'counts', 'view', 'views',
+]);
+const DETERMINERS = new Set([
+  'a', 'an', 'the', 'this', 'that', 'these', 'each', 'every', 'all', 'any',
+  'its', 'their', 'one', 'given', 'specified', 'matching',
 ]);
 /** Closed noun list for auto-allow. A token in both this set and READ counts as a noun. */
 const NOUNS = new Set([
@@ -102,11 +130,36 @@ function tokenizeName(value) {
     .filter(Boolean);
 }
 
+function unprovenDualUse(text) {
+  if (text == null || String(text).trim() === '') return false;
+  const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    const surface = words[i];
+    const word = lemma(surface);
+    if (!DUAL_USE.has(surface) && !DUAL_USE.has(word)) continue;
+    const prev = i > 0 ? words[i - 1] : '';
+    if (!DETERMINERS.has(prev)) return true;
+  }
+  return false;
+}
+
 function descriptionConfirmed(text) {
   if (text == null || String(text).trim() === '') return true;
   const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   if (!words.length) return true;
-  return words.every(word => DESC_WORDS.has(word) || NOUNS.has(word) || READ.has(lemma(word)) || DESC_WORDS.has(lemma(word)));
+  const first = lemma(words[0]);
+  if (!READ_STARTS.has(words[0]) && !READ_STARTS.has(first)) return false;
+  for (let i = 0; i < words.length; i += 1) {
+    const surface = words[i];
+    const word = lemma(surface);
+    const dual = DUAL_USE.has(surface) || DUAL_USE.has(word);
+    const prev = i > 0 ? words[i - 1] : '';
+    if (dual && !DETERMINERS.has(prev)) return false;
+    const allowed = dual || READ_STARTS.has(surface) || READ.has(word) || DETERMINERS.has(surface)
+      || DESC_WORDS.has(surface) || NOUNS.has(surface) || NOUNS.has(word);
+    if (!allowed) return false;
+  }
+  return true;
 }
 
 function annotationTexts(tool) {
@@ -115,9 +168,11 @@ function annotationTexts(tool) {
   return [annotations.title, annotations.description].filter(value => typeof value === 'string' && value.trim());
 }
 
-function nameIsAllowlisted(tokens) {
+function nameIsAllowlisted(name, tokens) {
+  if (SAFE_READ_NAMES.has(String(name || '').toLowerCase())) return true;
   if (!tokens.length) return false;
   if (tokens.some(token => /\d/.test(token))) return false;
+  if (tokens.some(token => DUAL_USE.has(token))) return false;
   if (tokens.some(token => !READ.has(token) && !NOUNS.has(token))) return false;
   const verbs = tokens.filter(token => READ.has(token) && !NOUNS.has(token));
   return verbs.length === 1;
@@ -364,6 +419,14 @@ function labelOne(entry, context) {
     raised = true;
     reason = 'the annotation destructiveHint is set, so this tool is destructive and not auto-allowable.';
   }
+  const safeExact = SAFE_READ_NAMES.has(String(safeName).toLowerCase());
+  const nameDual = !safeExact && tokens.some(token => DUAL_USE.has(token) || DUAL_USE.has(lemma(token)));
+  const textDual = unprovenDualUse(entry.description) || annotationTexts(entry).some(unprovenDualUse);
+  if ((nameDual || textDual) && tier === 'read') {
+    tier = 'unknown';
+    raised = true;
+    reason = 'a dual-use word is not proven to be a noun, so this needs review and is not auto-allowable.';
+  }
   const secretName = tokens.some(token => SECRET_NAME.has(token));
   const credentialServer = context.roles.has('credential');
   const highReach = credentialServer || secretName;
@@ -385,7 +448,7 @@ function labelOne(entry, context) {
   if (raised && reason) parts.push(`Raised to ${tier} because ${reason}`);
   else if (tier === 'unknown') parts.push('Evidence is too weak to call it read.');
   if (highReachEvidence) parts.push(highReachEvidence);
-  const nameOk = nameIsAllowlisted(tokens);
+  const nameOk = nameIsAllowlisted(safeName, tokens);
   const descriptionOk = descriptionConfirmed(entry.description) && annotationTexts(entry).every(descriptionConfirmed);
   const openWorld = annotations.openWorldHint === true;
   const autoAllowable = tier === 'read'
@@ -397,8 +460,8 @@ function labelOne(entry, context) {
     && !openWorld
     && !destructiveHint
     && !context.roles.has('payment');
-  if (!autoAllowable && tier === 'read' && identity.plain && !nameOk) parts.push('Name not fully recognized.');
-  if (!autoAllowable && tier === 'read' && !descriptionOk) parts.push('Description not confirmed read only.');
+  if (!autoAllowable && identity.plain && !nameOk && (tier === 'read' || tier === 'unknown')) parts.push('Name not fully recognized.');
+  if (!descriptionOk) parts.push('Description not confirmed read only.');
   return {
     name: safeName,
     action_tier: tier,
@@ -446,4 +509,6 @@ module.exports = {
   isAutoAllowable,
   actionTierLabel,
   labelServerTools,
+  DUAL_USE,
+  SAFE_READ_NAMES,
 };
