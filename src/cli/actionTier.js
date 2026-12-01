@@ -20,6 +20,7 @@
 'use strict';
 
 const { matchIdentity } = require('./mcpCatalog');
+const { prepareToolName } = require('../engine/toolIdentity');
 
 const TIERS = Object.freeze(['read', 'write', 'destructive', 'unknown']);
 const TIER_LABEL = Object.freeze({ read: 'read', write: 'write', destructive: 'destructive', unknown: 'needs review' });
@@ -34,6 +35,7 @@ const DESTRUCTIVE = new Set([
   'delete', 'destroy', 'drop', 'purge', 'wipe', 'truncate', 'unlink', 'erase', 'kill',
   'rm', 'rmdir', 'format', 'exec', 'execute', 'shell', 'bash', 'spawn', 'remove',
   'shutdown', 'reboot', 'terminate', 'refund', 'charge', 'payout', 'capture',
+  'run', 'pay', 'transfer',
 ]);
 const WRITE = new Set([
   'write', 'create', 'update', 'edit', 'append', 'put', 'patch', 'insert', 'upload',
@@ -64,8 +66,34 @@ function tokenize(value) {
   return String(value || '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    .split(/[^a-z]+/)
     .filter(Boolean);
+}
+
+const IRREGULAR = Object.freeze({
+  paid: 'pay', sent: 'send', wrote: 'write', written: 'write', ran: 'run',
+});
+
+function lemma(token) {
+  if (IRREGULAR[token]) return IRREGULAR[token];
+  if (DESTRUCTIVE.has(token) || WRITE.has(token) || READ.has(token)) return token;
+  const candidates = [];
+  if (token.length > 5 && token.endsWith('ing')) {
+    const stem = token.slice(0, -3);
+    candidates.push(stem, `${stem}e`);
+    if (/(.)\1$/.test(stem)) candidates.push(stem.slice(0, -1));
+  }
+  if (token.length > 4 && token.endsWith('ed')) {
+    const stem = token.slice(0, -2);
+    candidates.push(stem, `${stem}e`);
+    if (/(.)\1$/.test(stem)) candidates.push(stem.slice(0, -1));
+  }
+  if (token.length > 4 && token.endsWith('es')) candidates.push(token.slice(0, -2), token.slice(0, -1));
+  if (token.length > 3 && token.endsWith('s')) candidates.push(token.slice(0, -1));
+  for (const candidate of candidates) {
+    if (DESTRUCTIVE.has(candidate) || WRITE.has(candidate) || READ.has(candidate)) return candidate;
+  }
+  return token;
 }
 
 function sanitizeToolName(value) {
@@ -130,9 +158,10 @@ function claimsReadOnly(server, tool) {
 function verbTier(tokens) {
   let best = null;
   for (const token of tokens) {
-    if (DESTRUCTIVE.has(token)) best = 'destructive';
-    else if (WRITE.has(token)) best = maxTier(best, 'write');
-    else if (READ.has(token)) best = maxTier(best, 'read');
+    const word = lemma(token);
+    if (DESTRUCTIVE.has(word)) best = 'destructive';
+    else if (WRITE.has(word)) best = maxTier(best, 'write');
+    else if (READ.has(word)) best = maxTier(best, 'read');
   }
   return best;
 }
@@ -156,9 +185,9 @@ function descriptionTier(description) {
   if (typeof description !== 'string' || !description.trim()) return null;
   let best = null;
   for (const token of tokenize(description)) {
-    if (READ.has(token)) continue;
-    if (DESTRUCTIVE.has(token)) best = 'destructive';
-    else if (WRITE.has(token)) best = maxTier(best, 'write');
+    const word = lemma(token);
+    if (DESTRUCTIVE.has(word)) best = 'destructive';
+    else if (WRITE.has(word)) best = maxTier(best, 'write');
   }
   return best;
 }
@@ -220,9 +249,30 @@ function toolEntries(list) {
   return entries;
 }
 
-function labelOne(safeName, entry, context) {
+function blocked(name, evidence, highReach, highReachEvidence) {
+  return {
+    name,
+    action_tier: 'unknown',
+    action_tier_label: 'needs review',
+    action_tier_evidence: finishEvidence(evidence),
+    auto_allowable: false,
+    high_reach: highReach === true,
+    ...(highReachEvidence ? { high_reach_evidence: highReachEvidence } : {}),
+  };
+}
+
+function labelOne(entry, context) {
+  const identity = prepareToolName(entry.name);
+  if (!identity.name) return null;
+  if (identity.secret) {
+    return blocked(identity.name, 'Tool name redacted because it matched a secret pattern.');
+  }
+  if (identity.confusable) {
+    return blocked(identity.name, 'The tool name still has non-ASCII letters after normalization, so it needs review and is not auto-allowable.');
+  }
+  const safeName = identity.name;
   const shown = publicName(safeName);
-  const tokens = tokenize(entry.name);
+  const tokens = tokenize(identity.source || entry.name);
   const fromName = nameTier(tokens, context.roles);
   const fromDescription = descriptionTier(entry.description);
   let tier = fromName;
@@ -244,6 +294,11 @@ function labelOne(safeName, entry, context) {
     reason = context.commandFloor.reason;
   }
   if (!TIERS.includes(tier)) tier = 'unknown';
+  if (context.roles.has('payment') && (tier === 'read' || tier === 'unknown')) {
+    tier = 'write';
+    raised = true;
+    reason = 'the catalog role is payment, so this tool is at least write and not auto-allowable.';
+  }
   const secretName = tokens.some(token => SECRET_NAME.has(token));
   const credentialServer = context.roles.has('credential');
   const highReach = credentialServer || secretName;
@@ -290,16 +345,16 @@ function labelServerTools(_name, server, inference) {
   const seen = new Set();
   const tools = [];
   for (const entry of toolEntries(spec.tools)) {
-    const safeName = sanitizeToolName(entry.name);
-    if (!safeName || seen.has(safeName)) continue;
-    seen.add(safeName);
-    tools.push(labelOne(safeName, entry, {
+    const labeled = labelOne(entry, {
       roles,
       local,
       commandFloor: command,
       weak,
       readOnly: claimsReadOnly(spec, entry),
-    }));
+    });
+    if (!labeled || !labeled.name || seen.has(labeled.name)) continue;
+    seen.add(labeled.name);
+    tools.push(labeled);
   }
   return tools;
 }

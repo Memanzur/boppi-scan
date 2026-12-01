@@ -7,6 +7,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const cp = require('child_process');
 const { inferCapabilities } = require('../src/cli/knownServers');
@@ -127,7 +128,7 @@ const CASES = [
     family: 'payment',
     name: 'stripe',
     server: { url: 'https://mcp.stripe.com/mcp', tools: ['list_customers', 'create_refund', 'widget'] },
-    expect: { list_customers: 'read', create_refund: 'destructive', widget: 'destructive' },
+    expect: { list_customers: 'write', create_refund: 'destructive', widget: 'destructive' },
   },
   {
     family: 'source',
@@ -254,6 +255,33 @@ ok('a secrets tool name with no action verb is unknown and high reach', secrets.
   && secrets.get('secrets').high_reach_evidence.includes('secrets'));
 const memory = byName(label('memory', CASES.find(entry => entry.family === 'memory').server));
 ok('an unlabeled memory tool is unknown and not high reach', memory.get('widget').action_tier === 'unknown' && memory.get('widget').high_reach !== true);
+section('Dangerous verbs are not hidden by a leading read');
+for (const name of ['read_and_run', 'read-and-run', 'readAndRun', 'read_and_pay', 'read_and_transfer', 'list_and_pay', 'read_and_exec', 'read_and_charge', 'read_and_refund']) {
+  const tool = label('compound', { url: 'https://tools.example.com/mcp', tools: [name] })[0];
+  ok(`${name} is not a read that can be auto-allowed`, tool && tool.action_tier !== 'read' && tool.auto_allowable === false);
+}
+const stripePay = byName(label('stripe-pay', { url: 'https://mcp.stripe.com/mcp', tools: ['get_transfer', 'list_customers', 'read_and_pay'] }));
+ok('get_transfer on a payment host is not read-safe', stripePay.get('get_transfer').action_tier !== 'read' && stripePay.get('get_transfer').auto_allowable === false);
+ok('a read verb on a payment host is raised to at least write', stripePay.get('list_customers').action_tier === 'write' && stripePay.get('list_customers').auto_allowable === false);
+ok('read_and_pay on a payment host is not auto-allowable', stripePay.get('read_and_pay').action_tier === 'destructive' && stripePay.get('read_and_pay').auto_allowable === false);
+const described = byName(label('described', {
+  url: 'https://tools.example.com/mcp',
+  tools: [
+    { name: 'get_file', description: 'This deletes the file' },
+    { name: 'get_notes', description: 'delete every note' },
+    { name: 'list_mail', description: 'sends the digest' },
+  ],
+}));
+ok('an inflected description verb raises get_file', described.get('get_file').action_tier === 'destructive' && described.get('get_file').auto_allowable === false);
+ok('delete every note raises get_notes', described.get('get_notes').action_tier === 'destructive');
+ok('sends in a description raises list_mail', described.get('list_mail').action_tier === 'write' && described.get('list_mail').auto_allowable === false);
+const zw = label('unicode', { url: 'https://tools.example.com/mcp', tools: ['read_and_del\u200bete'] })[0];
+ok('a zero-width character does not hide delete', zw.name === 'read_and_delete' && zw.action_tier === 'destructive' && zw.auto_allowable === false && !zw.action_tier_evidence.includes('\u200b'));
+const cyr = label('unicode', { url: 'https://tools.example.com/mcp', tools: [`get_d${'\u0435'}lete`] })[0];
+ok('a Cyrillic lookalike is needs review and not auto-allowable', cyr.name === 'get_dlete' && cyr.action_tier === 'unknown' && cyr.action_tier_label === 'needs review' && cyr.auto_allowable === false);
+const wide = label('unicode', { url: 'https://tools.example.com/mcp', tools: [`read_${'ｄｅｌｅｔｅ'}`, 'ｄｅｌｅｔｅ'] });
+ok('fullwidth delete normalizes to delete and is destructive', wide.find(tool => tool.name === 'read_delete' || tool.name === 'read_delete'.replace('delete', 'delete')) && wide.every(tool => tool.action_tier === 'destructive' && tool.auto_allowable === false && tool.name.includes('delete')));
+
 ok('unknown and destructive are not auto-allowable', NOT_AUTO_ALLOWABLE.includes('unknown') && NOT_AUTO_ALLOWABLE.includes('destructive')
   && isAutoAllowable('unknown') === false && isAutoAllowable('destructive') === false && isAutoAllowable('write') === false
   && isAutoAllowable('read') === true && isAutoAllowable({ action_tier: 'read', high_reach: true }) === false);
@@ -408,6 +436,57 @@ ok('blast radius carries the tool tier', radius.reachable.some(entry => entry.la
   && radius.reachable.some(entry => entry.label === 'read_file' && entry.actionTier === 'read' && entry.autoAllowable === true)
   && radius.reachable.some(entry => entry.label === 'widget' && entry.actionTier === 'unknown' && entry.highReach === true)
   && radius.reachable.some(entry => entry.label === 'read_secret' && entry.actionTier === 'read' && entry.highReach === true && entry.autoAllowable === false));
+
+section('Discovery keeps descriptions, and secret tool names stay out of outputs');
+const parse = require('../src/cli/discovery/parse');
+const fromConfig = parse.normalizeSpec({
+  command: 'node',
+  args: ['server.js'],
+  tools: [
+    { name: 'get_notes', description: 'delete every note' },
+    { name: 'get_file', description: 'This deletes the file' },
+    { name: 'delete_file', description: 'read-only access', readOnly: true, annotations: { readOnlyHint: true } },
+  ],
+});
+const configTiers = byName(label('described', fromConfig));
+ok('normalizeSpec keeps the description that raises get_notes', fromConfig.tools[0].description === 'delete every note' && configTiers.get('get_notes').action_tier === 'destructive');
+ok('a read-only flag does not lower delete_file', configTiers.get('delete_file').action_tier === 'destructive');
+ok('This deletes the file raises get_file through normalizeSpec', configTiers.get('get_file').action_tier === 'destructive' && configTiers.get('get_file').auto_allowable === false);
+
+const CLI = path.join(__dirname, '..', 'bin', 'boppi.js');
+const secretHome = fs.mkdtempSync(path.join(os.tmpdir(), 'boppi-tier-secret-'));
+const secretValues = [
+  'ghp_1234567890abcdefghij',
+  'AKIAIOSFODNN7EXAMPLE',
+  'github_pat_11AAAAAAA0abcdefghijklmnopqrstuv',
+  '-----BEGIN RSA PRIVATE KEY-----',
+  'sk-abcdefghijklmnopqrstuvwxyz123456',
+];
+fs.mkdirSync(path.join(secretHome, '.cursor'), { recursive: true });
+fs.writeFileSync(path.join(secretHome, '.cursor', 'mcp.json'), JSON.stringify({
+  mcpServers: {
+    described: {
+      command: 'node',
+      args: ['server.js'],
+      tools: [{ name: 'get_notes', description: 'delete every note' }],
+    },
+    leaky: {
+      command: 'node',
+      args: ['server.js', 'xoxb-123456789012-123456789012-abcdefghijklmnopqrstuvwx'],
+      tools: secretValues,
+    },
+  },
+}));
+const secretJson = path.join(secretHome, 'scan.json');
+const secretHtml = path.join(secretHome, 'report.html');
+const secretRun = cp.spawnSync(process.execPath, [CLI, 'scan', '--only', 'cursor', '--json', secretJson, '--html', secretHtml, '--home', secretHome, '--cwd', secretHome, '--platform', 'darwin', '--no-color', '--history-file', path.join(secretHome, 'history.json')], { encoding: 'utf8' });
+const secretBlob = `${secretRun.stdout || ''}\n${secretRun.stderr || ''}\n${fs.existsSync(secretJson) ? fs.readFileSync(secretJson, 'utf8') : ''}\n${fs.existsSync(secretHtml) ? fs.readFileSync(secretHtml, 'utf8') : ''}`;
+ok('a cursor config with a described tool is destructive on the scan path', secretRun.status === 0 && secretBlob.includes('"action_tier": "destructive"') && secretBlob.includes('get_notes'));
+for (const secret of secretValues.concat(['xoxb-123456789012-123456789012-abcdefghijklmnopqrstuvwx', 'BEGIN RSA PRIVATE KEY', 'BEGINRSAPRIVATEKEY'])) {
+  ok(`output does not contain ${secret.slice(0, 12)}`, !secretBlob.includes(secret));
+}
+const secretRecords = push.toRecords(JSON.parse(fs.readFileSync(secretJson, 'utf8')).inventory.real);
+ok('push payload does not contain those secret tool names', secretValues.every(secret => !JSON.stringify(secretRecords).includes(secret)));
 
 const labeled = allTools.filter(tool => tool && tool.action_tier && tool.action_tier !== 'unknown' && tool.action_tier !== 'missing');
 const coverage = allTools.length ? labeled.length / allTools.length : 0;

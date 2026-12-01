@@ -181,10 +181,15 @@ function toolNames(list) {
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const raw = typeof entry.name === 'string' ? entry.name : typeof entry.id === 'string' ? entry.id : '';
       const name = raw.trim();
-      if (name) names.push(name);
+      if (!name) continue;
+      const tool = { name };
+      if (typeof entry.description === 'string' && entry.description.trim()) tool.description = entry.description.trim().slice(0, 500);
+      if (entry.readOnly === true) tool.readOnly = true;
+      if (entry.annotations && typeof entry.annotations === 'object' && !Array.isArray(entry.annotations)) tool.annotations = entry.annotations;
+      names.push(tool);
     }
   }
-  return names;
+  return names.length ? names : null;
 }
 
 function normalizeSpec(spec) {

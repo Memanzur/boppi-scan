@@ -17,7 +17,7 @@
   // Bump when ids, path semantics, templates, or inference change meaning.
   const ENGINE_VERSION = '1.0.0';
   const FORBIDDEN_KEY = /(token|secret|password|private[_-]?key|file[_-]?contents?|raw[_-]?contents?|env(?:ironment)?[_-]?values?)/i;
-  const SECRET_VALUE = /(-----BEGIN [^-]*PRIVATE KEY-----|(?:^|[^A-Za-z0-9])(?:sk|ghp|xox[baprs])-[A-Za-z0-9_-]{12,}|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+)/i;
+  const SECRET_VALUE = /(?:-----BEGIN[\s-]*[A-Z0-9 ]*PRIVATE[\s-]*KEY[\s-]*-----|BEGIN[A-Z]*PRIVATEKEY|(?:^|[^A-Za-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[abprs]-)[A-Za-z0-9_-]{8,}|(?:^|[^A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+)/i;
   const SAFE_TRUST = new Set(['verified', 'unverified', 'unknown']);
   const SAFE_STATUS = new Set(['active', 'inactive', 'unknown', 'open', 'resolved', 'accepted', 'dismissed', 'acknowledged', 'assigned', 'in_progress', 'accepted_risk', 'false_positive']);
   const REMEDIATION_STATUS = new Set(['open', 'in_progress', 'completed', 'cancelled']);

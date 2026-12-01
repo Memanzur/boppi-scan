@@ -40,7 +40,8 @@ const tools = parse.mapServers({
     tools: [{ name: 'run_bash' }, { name: 'read_aws_credentials', description: 'reads keys' }, { id: 'post_slack_message' }],
   },
 });
-ok('tool objects become tool names', tools['custom-tools'] && tools['custom-tools'].tools.join(',') === 'run_bash,read_aws_credentials,post_slack_message');
+const declaredNames = (tools['custom-tools'] && tools['custom-tools'].tools || []).map(tool => typeof tool === 'string' ? tool : tool.name);
+ok('tool objects keep their names', tools['custom-tools'] && declaredNames.join(',') === 'run_bash,read_aws_credentials,post_slack_message' && tools['custom-tools'].tools[1].description === 'reads keys');
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'boppi-gate-'));
 fs.mkdirSync(path.join(home, 'notes'), { recursive: true });
