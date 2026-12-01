@@ -22,7 +22,9 @@
 const { matchIdentity } = require('./mcpCatalog');
 
 const TIERS = Object.freeze(['read', 'write', 'destructive', 'unknown']);
+const TIER_LABEL = Object.freeze({ read: 'read', write: 'write', destructive: 'destructive', unknown: 'needs review' });
 const RANK = Object.freeze({ read: 1, write: 2, destructive: 3 });
+const SECRET_NAME = new Set(['secret', 'secrets', 'credential', 'credentials', 'password', 'passwords', 'vault', 'keychain', 'keyring']);
 /** Future policy must not auto-allow these. Write is also withheld until a policy says otherwise. */
 const NOT_AUTO_ALLOWABLE = Object.freeze(['unknown', 'destructive']);
 /** Live inspect is not implemented. Labeling never launches a configured server. */
@@ -49,6 +51,10 @@ const SECRET = /(?:^|[^A-Za-z0-9])(?:sk|ghp|xox[baprs])-[A-Za-z0-9_-]{8,}|-----B
 
 function isAutoAllowable(tier) {
   return tier === 'read';
+}
+
+function actionTierLabel(tier) {
+  return TIER_LABEL[tier] || TIER_LABEL.unknown;
 }
 
 function tokenize(value) {
@@ -235,6 +241,16 @@ function labelOne(safeName, entry, context) {
     reason = context.commandFloor.reason;
   }
   if (!TIERS.includes(tier)) tier = 'unknown';
+  const secretName = tokens.some(token => SECRET_NAME.has(token));
+  const noActionVerb = !fromName && !fromDescription;
+  const credentialServer = context.roles.has('credential');
+  const highReach = tier === 'unknown' && noActionVerb && (credentialServer || secretName);
+  let highReachEvidence = '';
+  if (highReach && credentialServer) {
+    highReachEvidence = 'No action verb. The catalog role is credential, so this tool is high reach and needs review.';
+  } else if (highReach) {
+    highReachEvidence = 'No action verb. The tool name is a secrets tool, so this is high reach and needs review.';
+  }
   const parts = [];
   if (fromName) parts.push(`Tool name ${shown} matches ${fromName}.`);
   else parts.push(`Tool name ${shown} has no clear action.`);
@@ -242,11 +258,15 @@ function labelOne(safeName, entry, context) {
   if (context.readOnly) parts.push('A read-only flag is present and was not used to set or lower the tier.');
   if (raised && reason) parts.push(`Raised to ${tier} because ${reason}`);
   else if (tier === 'unknown') parts.push('Evidence is too weak to call it read.');
+  if (highReachEvidence) parts.push(highReachEvidence);
   return {
     name: safeName,
     action_tier: tier,
+    action_tier_label: actionTierLabel(tier),
     action_tier_evidence: finishEvidence(parts.join(' ')),
     auto_allowable: isAutoAllowable(tier),
+    high_reach: highReach,
+    ...(highReachEvidence ? { high_reach_evidence: highReachEvidence } : {}),
   };
 }
 
@@ -280,8 +300,10 @@ function labelServerTools(_name, server, inference) {
 
 module.exports = {
   TIERS,
+  TIER_LABEL,
   NOT_AUTO_ALLOWABLE,
   LIVE_INSPECT,
   isAutoAllowable,
+  actionTierLabel,
   labelServerTools,
 };

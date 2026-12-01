@@ -29,12 +29,19 @@ function toolPayloads(tools) {
     const name = typeof tool.name === 'string' ? clip(tool.name) : '';
     if (!name) return null;
     const tier = ACTION_TIERS.has(tool.action_tier) ? tool.action_tier : 'unknown';
-    return {
+    const highReach = tier === 'unknown' && tool.high_reach === true;
+    const payload = {
       name,
       action_tier: tier,
+      action_tier_label: tier === 'unknown' ? 'needs review' : (typeof tool.action_tier_label === 'string' && tool.action_tier_label.trim() ? clip(tool.action_tier_label.trim(), 40) : tier),
       action_tier_evidence: clip(typeof tool.action_tier_evidence === 'string' ? tool.action_tier_evidence : ''),
       auto_allowable: tier === 'read' && tool.auto_allowable === true,
+      high_reach: highReach,
     };
+    if (highReach && typeof tool.high_reach_evidence === 'string' && tool.high_reach_evidence.trim()) {
+      payload.high_reach_evidence = clip(tool.high_reach_evidence.trim());
+    }
+    return payload;
   }).filter(Boolean);
 }
 const confidenceOf = item => (Number.isFinite(item.confidence) ? item.confidence : item.normalizationConfidence);

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Each discovered MCP tool now has an action tier (`read`, `write`, `destructive`, or `unknown`) and a short evidence note. The fields are on the scan JSON, the HTML report, and the `boppi push` payload. Unknown and destructive are not auto-allowable. A server that runs on the computer can raise a tier. The scan does not start MCP server commands to decide a tier.
+- Unknown is shown as "needs review" in the HTML report and the push payload (`action_tier_label`). That label is not styled as a safe or read tool. A credential or secrets tool with no action verb stays unknown and is marked `high_reach`.
 
 ## 0.5.0
 

@@ -154,6 +154,11 @@ const CASES = [
     expect: { get_info: 'read' },
   },
   {
+    name: 'secrets-name',
+    server: { url: 'https://tools.example.com/mcp', tools: ['secrets'] },
+    expect: { secrets: 'unknown' },
+  },
+  {
     name: 'weak-description',
     server: { url: 'https://notes.example.com/mcp', tools: [{ name: 'notes', description: 'Read-only access to notes' }] },
     expect: { notes: 'unknown' },
@@ -186,6 +191,7 @@ for (const entry of CASES) {
     ok(`${entry.name} ${name} is ${tier}`, tool && tool.action_tier === tier && TIERS.includes(tool.action_tier));
     ok(`${entry.name} ${name} has evidence`, !!(tool && tool.action_tier_evidence && tool.action_tier_evidence.length > 0));
     ok(`${entry.name} ${name} auto-allow matches the tier`, tool && tool.auto_allowable === (tier === 'read') && isAutoAllowable(tool.action_tier) === tool.auto_allowable);
+    ok(`${entry.name} ${name} display label`, tool && tool.action_tier_label === (tier === 'unknown' ? 'needs review' : tier));
   }
   const blob = JSON.stringify(tools);
   for (const secret of entry.absent || []) ok(`${entry.name} evidence omits secret material`, !blob.includes(secret));
@@ -213,8 +219,23 @@ ok('a read-only flag does not lower delete or write', sqlite.get('delete_row').a
 ok('a bare database query is not labeled read', sqlite.get('query').action_tier !== 'read');
 const weak = byName(label('weak', CASES.find(entry => entry.name === 'weak-description').server));
 ok('a read-only description with no action verb is unknown', weak.get('notes').action_tier === 'unknown'
+  && weak.get('notes').action_tier_label === 'needs review'
   && weak.get('notes').action_tier_evidence.includes('too weak to call it read')
-  && !weak.get('notes').action_tier_evidence.includes('Read-only access'));
+  && !weak.get('notes').action_tier_evidence.includes('Read-only access')
+  && weak.get('notes').high_reach !== true);
+const cred = byName(label('onepassword', CASES.find(entry => entry.family === 'credential').server));
+ok('a credential tool with no action verb stays unknown and is high reach', cred.get('widget').action_tier === 'unknown'
+  && cred.get('widget').action_tier_label === 'needs review'
+  && cred.get('widget').high_reach === true
+  && cred.get('widget').high_reach_evidence.includes('credential')
+  && cred.get('widget').auto_allowable === false);
+ok('a named read on a credential server is not high reach', cred.get('read_secret').action_tier === 'read' && cred.get('read_secret').high_reach === false);
+const secrets = byName(label('secrets', CASES.find(entry => entry.name === 'secrets-name').server));
+ok('a secrets tool name with no action verb is unknown and high reach', secrets.get('secrets').action_tier === 'unknown'
+  && secrets.get('secrets').high_reach === true
+  && secrets.get('secrets').high_reach_evidence.includes('secrets'));
+const memory = byName(label('memory', CASES.find(entry => entry.family === 'memory').server));
+ok('an unlabeled memory tool is unknown and not high reach', memory.get('widget').action_tier === 'unknown' && memory.get('widget').high_reach !== true);
 ok('unknown and destructive are not auto-allowable', NOT_AUTO_ALLOWABLE.includes('unknown') && NOT_AUTO_ALLOWABLE.includes('destructive')
   && isAutoAllowable('unknown') === false && isAutoAllowable('destructive') === false && isAutoAllowable('write') === false && isAutoAllowable('read') === true);
 
@@ -272,6 +293,7 @@ const inventory = clientInventory({
   mergedServers: {
     filesystem: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/boppi-fixture-docs'], tools: ['read_file', 'delete_file'] },
     commands: { command: 'npx', args: ['-y', 'mcp-server-commands'], tools: ['read_file'], env: { GITHUB_TOKEN: 'ghp_1234567890abcdefghij' } },
+    onepassword: { command: 'npx', args: ['-y', '@takescake/1password-mcp'], tools: ['read_secret', 'widget'] },
   },
   clientKey: 'cursor',
   label: 'Cursor',
@@ -288,6 +310,11 @@ ok('scan JSON keeps exposed tool names and adds tier objects', exportedFiles.exp
   && exportedFiles.tools.find(tool => tool.name === 'read_file').action_tier === 'read'
   && exportedFiles.tools.find(tool => tool.name === 'delete_file').action_tier === 'destructive'
   && exportedCommands.tools.find(tool => tool.name === 'read_file').action_tier === 'destructive');
+const exportedCred = exportedServers.find(server => server.name === 'onepassword');
+ok('scan JSON shows needs review and high reach without changing the tier', exportedCred.tools.find(tool => tool.name === 'widget').action_tier === 'unknown'
+  && exportedCred.tools.find(tool => tool.name === 'widget').action_tier_label === 'needs review'
+  && exportedCred.tools.find(tool => tool.name === 'widget').high_reach === true
+  && exportedCred.tools.find(tool => tool.name === 'read_secret').high_reach === false);
 ok('scan JSON evidence has no secret value', !JSON.stringify(exportedServers).includes('ghp_1234567890abcdefghij'));
 
 const report = {
@@ -308,19 +335,35 @@ const report = {
   inventory: { ...inventory, findings: [], integrations: inventory.integrations || [] },
 };
 const html = renderHtml(report);
-ok('HTML report shows the tier as text', html.includes('<b>read_file</b> (read)') && html.includes('<b>delete_file</b> (destructive)') && html.includes('action_tier') === false);
-ok('HTML report includes the evidence note', html.includes('Tool name read_file matches read.') && html.includes('Tool name delete_file matches destructive.'));
+ok('HTML report shows the tier as text', html.includes('<span class="tier tier-read">read</span>') && html.includes('<span class="tier tier-destructive">destructive</span>'));
+ok('HTML shows unknown as needs review, not a safe badge', html.includes('<span class="tier tier-review">needs review</span>')
+  && html.includes('<span class="tier tier-reach">high reach</span>')
+  && !html.includes('class="tier tier-review grade-a')
+  && !html.includes('class="sev tier-review')
+  && !/\.tier-review\s*\{[^}]*(?:166534|f0fdf4|grade-a)/.test(html));
+ok('HTML report includes the evidence note', html.includes('Tool name read_file matches read.') && html.includes('Tool name delete_file matches destructive.') && html.includes('high reach and needs review'));
 ok('HTML report does not include the secret value', !html.includes('ghp_1234567890abcdefghij'));
 
 const records = push.toRecords(inventory);
 const pushed = records.filter(record => record.kind === 'mcp_server');
 const pushedFiles = pushed.find(record => record.name === 'filesystem');
 const pushedCommands = pushed.find(record => record.name === 'commands');
+const pushedCred = pushed.find(record => record.name === 'onepassword');
+const pushedWidget = pushedCred.metadata.tools.find(tool => tool.name === 'widget');
+const pushedSecret = pushedCred.metadata.tools.find(tool => tool.name === 'read_secret');
 ok('push payload carries the same tier fields', pushedFiles.metadata.tools.find(tool => tool.name === 'delete_file').action_tier === 'destructive'
   && pushedFiles.metadata.tools.find(tool => tool.name === 'delete_file').action_tier_evidence
   && pushedFiles.metadata.tools.find(tool => tool.name === 'read_file').auto_allowable === true
+  && pushedFiles.metadata.tools.find(tool => tool.name === 'read_file').action_tier_label === 'read'
   && pushedCommands.metadata.tools.find(tool => tool.name === 'read_file').action_tier === 'destructive'
-  && pushedCommands.metadata.tools.find(tool => tool.name === 'read_file').auto_allowable === false);
+  && pushedCommands.metadata.tools.find(tool => tool.name === 'read_file').auto_allowable === false
+  && pushedWidget.action_tier === 'unknown'
+  && pushedWidget.action_tier_label === 'needs review'
+  && pushedWidget.high_reach === true
+  && pushedWidget.high_reach_evidence
+  && pushedWidget.auto_allowable === false
+  && pushedSecret.action_tier === 'read'
+  && pushedSecret.high_reach === false);
 ok('push payload does not include the secret value', !JSON.stringify(records).includes('ghp_1234567890abcdefghij'));
 
 const graph = securityGraph.buildGraph({ ...inventory, findings: [], integrations: [] });
@@ -332,7 +375,8 @@ ok('exposure path accessor reads per-tool tiers', exposure.toolTier(deleteNode) 
   && exposure.toolTier(raisedNode) === 'destructive' && exposure.toolIsAutoAllowable(raisedNode) === false);
 const radius = exposure.blastRadius(graph, inventory.agents[0].id);
 ok('blast radius carries the tool tier', radius.reachable.some(entry => entry.label === 'delete_file' && entry.actionTier === 'destructive' && entry.autoAllowable === false)
-  && radius.reachable.some(entry => entry.label === 'read_file' && entry.actionTier === 'read' && entry.autoAllowable === true));
+  && radius.reachable.some(entry => entry.label === 'read_file' && entry.actionTier === 'read' && entry.autoAllowable === true)
+  && radius.reachable.some(entry => entry.label === 'widget' && entry.actionTier === 'unknown' && entry.highReach === true));
 
 const labeled = allTools.filter(tool => tool && tool.action_tier && tool.action_tier !== 'unknown' && tool.action_tier !== 'missing');
 const coverage = allTools.length ? labeled.length / allTools.length : 0;

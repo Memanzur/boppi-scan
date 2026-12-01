@@ -377,7 +377,7 @@
         dataset: node.dataset || 'real',
         sensitive: !!node.metadata?.sensitive,
         privileged: !!node.metadata?.privileged,
-        ...(node.entityType === 'tool' && toolTier(node) ? { actionTier: toolTier(node), autoAllowable: toolIsAutoAllowable(node) } : {}),
+        ...(node.entityType === 'tool' && toolTier(node) ? { actionTier: toolTier(node), autoAllowable: toolIsAutoAllowable(node), ...(node.metadata && node.metadata.highReach === true ? { highReach: true } : {}) } : {}),
       });
     }
     reachable.sort((a, b) => a.depth - b.depth || String(a.nodeId).localeCompare(String(b.nodeId), 'en'));

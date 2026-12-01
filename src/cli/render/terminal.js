@@ -220,7 +220,10 @@ function renderReport(report, options = {}) {
       const agent = report.inventory.agents.find(candidate => candidate.id === server.agentId);
       const capabilities = (server.capabilities || []).join(', ') || 'no supported capability identified';
       out('  ', s.bold(server.name), s.dim(` · ${agent ? agent.name : 'unknown agent'} · capabilities: ${capabilities}`));
-      const tiers = (server.tools || []).map(tool => `${tool.name} (${tool.action_tier})`).join(', ');
+      const tiers = (server.tools || []).map(tool => {
+        const label = tool.action_tier === 'unknown' ? 'needs review' : (tool.action_tier_label || tool.action_tier);
+        return `${tool.name} (${label}${tool.high_reach ? ', high reach' : ''})`;
+      }).join(', ');
       if (tiers) out(s.dim(`      tools: ${tiers}`));
     }
     out('');
