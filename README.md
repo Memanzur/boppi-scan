@@ -5,26 +5,26 @@ See what your local AI agents can reach.
 `boppi scan` reads the MCP and tool configs for the AI clients on your machine (Claude Desktop, Claude Code, Cursor, VS Code, GitHub Copilot, Windsurf, Cline, Roo Code, Continue, Zed, Gemini CLI, Codex CLI, Amazon Q, JetBrains, Goose, LM Studio, plus installed chat apps and known browser extensions), builds a graph of what each agent can touch, and reports the potential exposure paths that fall out of it. The scan runs locally. No account, no telemetry, no dependencies.
 
 ```sh
-npx @boppi/cli scan
+npx @boppi/cli@beta scan
 ```
 
-Node 18 or newer. **0.5.0** prints a security score (higher is safer), names installed AI tools even when they have no MCP servers, and adds `boppi watch`. It discovers VS Code, GitHub Copilot, Windsurf, Cline, Roo Code, Continue, Zed, Gemini CLI, Codex CLI, Amazon Q, JetBrains, Goose, and LM Studio, plus installed chat apps, known browser extensions, and provider-key names (values are never collected). Tested on macOS. Linux and Windows config locations are looked up but not yet verified on real machines.
+Node 18 or newer. **0.6.0-beta.0** is the beta CLI. Testers install it with `npx @boppi/cli@beta`. That dist-tag does not replace `latest`. This release prints a security score (higher is safer), names installed AI tools even when they have no MCP servers, and adds `boppi watch`. It discovers VS Code, GitHub Copilot, Windsurf, Cline, Roo Code, Continue, Zed, Gemini CLI, Codex CLI, Amazon Q, JetBrains, Goose, and LM Studio, plus installed chat apps, known browser extensions, and provider-key names (values are never collected). Tested on macOS. Linux and Windows config locations are looked up but not yet verified on real machines.
 
 ## Free beta
 
 Boppi is useful without an account. The scanner reads supported MCP configuration locally, reports the agents, servers, capabilities, files, and evidence it examined, models configuration changes, and verifies a real change on the next scan.
 
 ```sh
-npx @boppi/cli scan --json boppi-scan.json --html boppi-report.html
+npx @boppi/cli@beta scan --json boppi-scan.json --html boppi-report.html
 # edit the configuration using the recommended fix, then:
-npx @boppi/cli verify boppi-scan.json
-npx @boppi/cli history
+npx @boppi/cli@beta verify boppi-scan.json
+npx @boppi/cli@beta history
 ```
 
 Teams can create a free workspace at [app.boppi.io](https://app.boppi.io), generate a collector token on the Collectors page, and push scans from every machine:
 
 ```sh
-npx @boppi/cli push
+npx @boppi/cli@beta push
 ```
 
 It asks for the collector token (typed input is hidden, so the token stays out of your shell history). `BOPPI_TOKEN` or `--token` work for scripts. `push` and `watch` are the commands that use the network. `push` sends the sanitized inventory of one scan and exits. `watch` repeats that same scan and push in the foreground until you press Ctrl+C, every 15 minutes by default. Intervals shorter than 60 seconds are rejected. Watch adds `expected_interval_seconds` to the payload so the workspace knows the cadence; a one-shot push does not. Neither command uploads `~/.boppi/history.json`. Watch does not protect the machine, and it does not observe what agents do at runtime (see [What leaves the machine](#what-leaves-the-machine)).
@@ -291,7 +291,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npx @boppi/cli scan --config .mcp.json --source claude-code --format sarif -o boppi.sarif --fail-on high
+      - run: npx @boppi/cli@0.6.0-beta.0 scan --config .mcp.json --source claude-code --format sarif -o boppi.sarif --fail-on high
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
@@ -314,7 +314,7 @@ As a GitHub Action, with the SARIF uploaded to code scanning:
     sarif_file: boppi.sarif
 ```
 
-Inputs: `config`, `source`, `fail-on`, `policy`, `sarif`, `version`. The action runs `npx @boppi/cli@<version>`; pin `version` for reproducible runs.
+Inputs: `config`, `source`, `fail-on`, `policy`, `sarif`, `version`. The action runs `npx @boppi/cli@<version>`. Testers pass `beta`. A pinned run of this release uses `0.6.0-beta.0`.
 
 ## What leaves the machine
 

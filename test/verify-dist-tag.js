@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { distTag, publishFlags, releaseFlags } = require('../scripts/npm-dist-tag');
+const { distTag, publishFlags, releaseFlags, shouldDryRun } = require('../scripts/npm-dist-tag');
 const pkg = require('../package.json');
 const cli = require('../src/cli/boppi');
 
@@ -48,22 +48,55 @@ for (const version of latestVersions) {
   ok(`${version} GitHub release is not a prerelease`, releaseFlags(version).length === 0);
 }
 
+section('dry run unless the input is explicit false');
+const dryCases = [
+  ['workflow_dispatch', true, true],
+  ['workflow_dispatch', 'true', true],
+  ['workflow_dispatch', '', true],
+  ['workflow_dispatch', null, true],
+  ['workflow_dispatch', undefined, true],
+  ['workflow_dispatch', 'False', true],
+  ['workflow_dispatch', 0, true],
+  ['workflow_dispatch', false, false],
+  ['workflow_dispatch', 'false', false],
+  ['push', undefined, false],
+  ['push', false, false],
+  ['push', 'true', false],
+];
+for (const [eventName, input, expected] of dryCases) {
+  ok(`${eventName} ${JSON.stringify(input)} dry run is ${expected}`, shouldDryRun(eventName, input) === expected);
+}
+
 section('release workflow uses the same classifier');
 const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/release.yml'), 'utf8');
-ok('workflow calls scripts/npm-dist-tag.js', workflow.includes('node scripts/npm-dist-tag.js'));
+ok('workflow calls --publish-flags', workflow.includes('node scripts/npm-dist-tag.js --publish-flags'));
+ok('workflow calls --release-flags', workflow.includes('node scripts/npm-dist-tag.js --release-flags'));
 ok('workflow_dispatch dry_run defaults to true', /dry_run:[\s\S]{0,240}default:\s*true/.test(workflow));
 ok('dry run publishes with --dry-run', workflow.includes('npm publish --dry-run'));
-ok('prerelease publish uses --tag beta', workflow.includes('--tag beta'));
-ok('prerelease GitHub release uses --prerelease', workflow.includes('--prerelease'));
-ok('workflow never passes --tag latest', !workflow.includes('--tag latest'));
+ok('dry run treats anything but explicit false as a dry run', workflow.includes("inputs.dry_run != false && inputs.dry_run != 'false'"));
+ok('shell publishes only when DRY_RUN is the string false', workflow.includes('[ "$DRY_RUN" != "false" ]'));
+ok('real publish paths run the tag check', workflow.includes("env.DRY_RUN == 'false'") && workflow.includes("v !== process.env.GITHUB_REF_NAME"));
+ok('tag check is not limited to a push event', !workflow.includes("github.event_name == 'push'"));
+ok('workflow does not hardcode publish flags', !workflow.includes('--tag beta') && !workflow.includes('--tag latest') && !workflow.includes('--prerelease') && !workflow.includes('publish_flags=(--provenance'));
 
 const script = path.join(__dirname, '../scripts/npm-dist-tag.js');
 const betaOut = spawnSync(process.execPath, [script, '0.6.0-beta.0'], { encoding: 'utf8' });
 const latestOut = spawnSync(process.execPath, [script, '0.6.0'], { encoding: 'utf8' });
 const badOut = spawnSync(process.execPath, [script, 'nope'], { encoding: 'utf8' });
+const betaFlags = spawnSync(process.execPath, [script, '--publish-flags', '0.6.0-beta.0'], { encoding: 'utf8' });
+const latestFlags = spawnSync(process.execPath, [script, '--publish-flags', '0.6.0'], { encoding: 'utf8' });
 ok('script prints beta', betaOut.status === 0 && betaOut.stdout === 'beta\n');
 ok('script prints latest', latestOut.status === 0 && latestOut.stdout === 'latest\n');
 ok('script rejects an invalid version', badOut.status === 1 && badOut.stdout === '');
+ok('--publish-flags for a prerelease is beta and not latest', betaFlags.status === 0 && betaFlags.stdout === '--provenance\n--access\npublic\n--tag\nbeta\n');
+ok('--publish-flags for a stable version omits --tag', latestFlags.status === 0 && latestFlags.stdout === '--provenance\n--access\npublic\n' && !latestFlags.stdout.includes('latest'));
+
+section('README install notes name the beta');
+const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
+ok('testers are pointed at npx @boppi/cli@beta', readme.includes('npx @boppi/cli@beta'));
+ok('the release version is 0.6.0-beta.0', readme.includes('0.6.0-beta.0'));
+ok('the opening version note is the beta release', readme.includes('**0.6.0-beta.0**') && !readme.includes('**0.5.0**'));
+ok('README has no em or en dashes', !/[—–]/.test(readme));
 
 section('CLI version comes from package.json');
 ok('exported VERSION matches package.json', cli.VERSION === pkg.version);
