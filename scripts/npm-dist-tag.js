@@ -38,6 +38,17 @@ function releaseFlags(version) {
   return distTag(version) === 'beta' ? ['--prerelease'] : [];
 }
 
+/**
+ * workflow_dispatch stays a dry run unless the input is explicit false.
+ * Boolean false and the string "false" are the only real-publish values.
+ * Anything else (true, "true", empty, null, unexpected) is a dry run, so a
+ * mistaken comparison cannot publish. A tag push is not a dispatch.
+ */
+function shouldDryRun(eventName, dryRunInput) {
+  if (eventName !== 'workflow_dispatch') return false;
+  return dryRunInput !== false && dryRunInput !== 'false';
+}
+
 function printLines(lines) {
   if (lines.length) process.stdout.write(lines.join('\n') + '\n');
 }
@@ -72,4 +83,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { distTag, publishFlags, releaseFlags };
+module.exports = { distTag, publishFlags, releaseFlags, shouldDryRun };
