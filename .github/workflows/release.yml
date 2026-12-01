@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run npm publish --dry-run with the dist-tag logic and skip the GitHub release'
+        type: boolean
+        default: true
 
 permissions:
   id-token: write
@@ -23,9 +29,14 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm install -g npm@latest
       - name: Tag must match package.json version
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: node -e "const v = 'v' + require('./package.json').version; if (v !== process.env.GITHUB_REF_NAME) { console.error('tag ' + process.env.GITHUB_REF_NAME + ' does not match ' + v); process.exit(1); }"
       - run: npm test
       - name: Publish unless this version is already on npm
+        env:
+          # Boolean inputs arrive as the strings "true" and "false". Compare to "true"
+          # so a default dry run cannot fall through into a real publish.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true' }}
         run: |
           npmrc="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
           printf 'registry=https://registry.npmjs.org/\n' > "$npmrc"
@@ -36,11 +47,43 @@ jobs:
             exit 1
           fi
           version=$(node -p "require('./package.json').version")
-          if npm view "@boppi/cli@$version" version >/dev/null 2>&1; then
+          tag=$(node scripts/npm-dist-tag.js "$version")
+          echo "package version: $version"
+          echo "npm dist-tag: $tag"
+          if [ "$tag" = "beta" ]; then
+            # A hyphen after MAJOR.MINOR.PATCH. --tag beta does not move latest.
+            publish_flags=(--provenance --access public --tag beta)
+          elif [ "$tag" = "latest" ]; then
+            publish_flags=(--provenance --access public)
+          else
+            echo "refusing unknown dist-tag: $tag"
+            exit 1
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "dry run: npm publish --dry-run ${publish_flags[*]}"
+            npm publish --dry-run "${publish_flags[@]}"
+          elif [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "Refusing to publish from a non-tag ref. Push a v* tag, or dispatch this workflow with dry_run true."
+            exit 1
+          elif npm view "@boppi/cli@$version" version >/dev/null 2>&1; then
             echo "@boppi/cli@$version is already published; skipping publish"
           else
-            npm publish --provenance --access public
+            echo "publishing: npm publish ${publish_flags[*]}"
+            npm publish "${publish_flags[@]}"
           fi
-      - run: gh release create "$GITHUB_REF_NAME" --generate-notes
+      - name: Create GitHub release
+        # Tag pushes have no workflow input. A manual dry run skips the release.
+        if: github.ref_type == 'tag' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == 'false')
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag=$(node scripts/npm-dist-tag.js "$version")
+          if [ "$tag" = "beta" ]; then
+            gh release create "$GITHUB_REF_NAME" --generate-notes --prerelease
+          elif [ "$tag" = "latest" ]; then
+            gh release create "$GITHUB_REF_NAME" --generate-notes
+          else
+            echo "refusing unknown dist-tag: $tag"
+            exit 1
+          fi
