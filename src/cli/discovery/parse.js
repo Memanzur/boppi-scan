@@ -169,31 +169,44 @@ function parseYamlSubset(input) {
   return parsed.value;
 }
 
-function keepSchemaText(schema, depth) {
-  if (!schema || typeof schema !== 'object' || depth > 6) return null;
-  if (Array.isArray(schema)) {
-    const list = schema.map(item => keepSchemaText(item, depth + 1)).filter(Boolean);
-    return list.length ? list : null;
+const SCHEMA_DEPTH = 32;
+const SCHEMA_NODES = 400;
+const TEXT_HARD_MAX = 8000;
+
+function copySchema(schema, depth, state) {
+  if (depth > SCHEMA_DEPTH || state.nodes > SCHEMA_NODES) {
+    state.truncated = true;
+    return undefined;
   }
-  const out = {};
-  if (typeof schema.description === 'string' && schema.description.trim()) out.description = schema.description.trim().slice(0, 500);
-  if (schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)) {
-    const properties = {};
-    for (const [key, value] of Object.entries(schema.properties)) {
-      if (typeof key !== 'string' || key.length > 80) continue;
-      const child = keepSchemaText(value, depth + 1);
-      if (child) properties[key] = child;
+  state.nodes += 1;
+  if (typeof schema === 'string') {
+    if (schema.length > TEXT_HARD_MAX) {
+      state.truncated = true;
+      return schema.slice(0, TEXT_HARD_MAX);
     }
-    if (Object.keys(properties).length) out.properties = properties;
+    return schema;
   }
-  const items = keepSchemaText(schema.items, depth + 1);
-  if (items) out.items = items;
-  for (const key of ['anyOf', 'oneOf', 'allOf']) {
-    if (!Array.isArray(schema[key])) continue;
-    const list = schema[key].map(item => keepSchemaText(item, depth + 1)).filter(Boolean);
-    if (list.length) out[key] = list;
+  if (typeof schema === 'number' || typeof schema === 'boolean') return schema;
+  if (schema == null) return undefined;
+  if (Array.isArray(schema)) {
+    const list = [];
+    for (const item of schema) {
+      const child = copySchema(item, depth + 1, state);
+      if (child !== undefined) list.push(child);
+    }
+    return list;
   }
-  return Object.keys(out).length ? out : null;
+  if (typeof schema !== 'object') return undefined;
+  const out = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (typeof key !== 'string' || key.length > 200) {
+      state.truncated = true;
+      continue;
+    }
+    const child = copySchema(value, depth + 1, state);
+    if (child !== undefined) out[key] = child;
+  }
+  return out;
 }
 
 function toolNames(list) {
@@ -210,11 +223,20 @@ function toolNames(list) {
       const name = raw.trim();
       if (!name) continue;
       const tool = { name };
-      if (typeof entry.description === 'string' && entry.description.trim()) tool.description = entry.description.trim().slice(0, 500);
+      if (typeof entry.description === 'string' && entry.description.trim()) {
+        const full = entry.description.trim();
+        tool.description = full.length > TEXT_HARD_MAX ? full.slice(0, TEXT_HARD_MAX) : full;
+        if (full.length > 500) tool.description_truncated = true;
+      }
       if (entry.readOnly === true) tool.readOnly = true;
       if (entry.annotations && typeof entry.annotations === 'object' && !Array.isArray(entry.annotations)) tool.annotations = entry.annotations;
-      const schema = keepSchemaText(entry.inputSchema || entry.input_schema, 0);
-      if (schema && !Array.isArray(schema)) tool.inputSchema = schema;
+      const state = { truncated: false, nodes: 0 };
+      for (const [field, target] of [['inputSchema', 'inputSchema'], ['input_schema', 'inputSchema'], ['outputSchema', 'outputSchema'], ['output_schema', 'outputSchema']]) {
+        if (!entry[field] || typeof entry[field] !== 'object') continue;
+        const copied = copySchema(entry[field], 0, state);
+        if (copied && typeof copied === 'object') tool[target] = copied;
+      }
+      if (state.truncated || entry.schema_truncated === true) tool.schema_truncated = true;
       names.push(tool);
     }
   }

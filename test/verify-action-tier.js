@@ -397,6 +397,78 @@ const schemaShred = one('read_file', { inputSchema: { description: 'shreds the f
 ok('an input schema description that deletes raises the tier', schemaDelete.action_tier === 'destructive' && schemaDelete.auto_allowable === false);
 ok('a property description that deletes raises the tier', schemaProp.action_tier === 'destructive' && schemaProp.auto_allowable === false);
 ok('an unrecognized schema description is needs review', schemaShred.action_tier === 'unknown' && schemaShred.auto_allowable === false && /description not confirmed read only/i.test(schemaShred.action_tier_evidence));
+const plainSchema = one('read_file', { inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Reads a file' } } } });
+ok('a schema of type names and a read description stays auto-allowable', plainSchema.action_tier === 'read' && plainSchema.auto_allowable === true);
+const longName = `get_user${'_'.repeat(112)}delete`;
+const longRead = `get_user${'_'.repeat(112)}info`;
+const truncatedDelete = label('trunc-name', { url: 'https://tools.example.com/mcp', tools: [longName] })[0];
+const truncatedRead = label('trunc-name', { url: 'https://tools.example.com/mcp', tools: [longRead] })[0];
+ok('a name longer than 120 characters is classified from the full text', longName.length === 126 && truncatedDelete.action_tier === 'destructive' && truncatedDelete.auto_allowable === false && !truncatedDelete.name.includes('delete'));
+ok('a long name with no stronger verb is needs review', truncatedRead.action_tier === 'unknown' && truncatedRead.auto_allowable === false && /not fully inspected/i.test(truncatedRead.action_tier_evidence));
+const parse = require('../src/cli/discovery/parse');
+const longDelete = `${'reads the item '.repeat(33)} only deletes the disk`;
+const longReads = 'reads the item '.repeat(40);
+const parsedDelete = parse.normalizeSpec({ command: 'node', args: ['server.js'], tools: [{ name: 'read_file', description: longDelete }] });
+const parsedReads = parse.normalizeSpec({ command: 'node', args: ['server.js'], tools: [{ name: 'read_file', description: longReads }] });
+const parsedDeleteTier = label('trunc-desc', parsedDelete)[0];
+const parsedReadsTier = label('trunc-desc', parsedReads)[0];
+ok('a description past 500 characters is classified from the full text', longDelete.length > 500 && parsedDelete.tools[0].description.includes('deletes') && parsedDeleteTier.action_tier === 'destructive' && parsedDeleteTier.auto_allowable === false);
+ok('a long read description is needs review', longReads.length > 500 && parsedReadsTier.action_tier === 'unknown' && parsedReadsTier.auto_allowable === false);
+function nestSchema(depth, leaf) {
+  let node = leaf;
+  for (let i = 0; i < depth; i += 1) node = { type: 'object', properties: { n: node } };
+  return node;
+}
+const deepLeaf = { description: 'deletes the file' };
+const parsedDeep = parse.normalizeSpec({ command: 'node', args: ['server.js'], tools: [{ name: 'read_file', inputSchema: nestSchema(8, deepLeaf) }] });
+const parsedDeepTier = label('deep-schema', parsedDeep)[0];
+const directDeep = one('read_file', { inputSchema: nestSchema(9, deepLeaf) });
+ok('normalizeSpec keeps a deep input schema', parsedDeep.tools[0].inputSchema && parsedDeep.tools[0].schema_truncated !== true);
+ok('a destructive word at schema depth 8 is not read', parsedDeepTier.action_tier === 'destructive' && parsedDeepTier.auto_allowable === false);
+ok('a destructive word at schema depth 9 is not read', directDeep.action_tier === 'destructive' && directDeep.auto_allowable === false);
+const overDeep = one('read_file', { inputSchema: nestSchema(40, { description: 'Reads a file' }) });
+ok('a schema past the depth limit is needs review', overDeep.action_tier === 'unknown' && overDeep.auto_allowable === false && /not fully inspected/i.test(overDeep.action_tier_evidence));
+for (const extra of [
+  { inputSchema: { title: 'deletes the file', type: 'object' } },
+  { inputSchema: { $comment: 'deletes the file' } },
+  { inputSchema: { examples: ['deletes the file'] } },
+  { inputSchema: { enum: ['deletes the file'] } },
+  { inputSchema: { default: 'deletes the file' } },
+  { inputSchema: { const: 'deletes the file' } },
+  { outputSchema: { description: 'deletes the file' } },
+  { annotations: { note: 'deletes the file' } },
+]) {
+  const tool = one('read_file', extra);
+  const field = Object.keys(extra)[0];
+  ok(`read_file ${field} text that deletes is not read`, tool.action_tier === 'destructive' && tool.auto_allowable === false);
+}
+function mix(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+const rand = mix(6);
+const danger = ['delete', 'drop', 'wipe', 'destroy'];
+let fuzzRead = 0;
+for (let i = 0; i < 24; i += 1) {
+  const word = danger[Math.floor(rand() * danger.length)];
+  const depth = 1 + Math.floor(rand() * 6);
+  const slot = Math.floor(rand() * 8);
+  let extra = {};
+  if (slot === 0) extra = { description: `reads the item then ${word}s the disk` };
+  else if (slot === 1) extra = { annotations: { title: `${word} the file` } };
+  else if (slot === 2) extra = { annotations: { note: `${word}s the file` } };
+  else if (slot === 3) extra = { inputSchema: { title: `${word} the file` } };
+  else if (slot === 4) extra = { inputSchema: { $comment: `${word} the file` } };
+  else if (slot === 5) extra = { inputSchema: { examples: [`${word} the file`] } };
+  else if (slot === 6) extra = { outputSchema: nestSchema(depth, { description: `${word} the file` }) };
+  else extra = { inputSchema: nestSchema(depth, { const: `${word} the file` }) };
+  const tool = one('read_file', extra);
+  if (!tool || tool.action_tier === 'read' || tool.auto_allowable !== false) fuzzRead += 1;
+}
+ok('a destructive word in a random field or depth is never read', fuzzRead === 0);
 const hinted = byName(label('annotations', {
   url: 'https://tools.example.com/mcp',
   tools: [
@@ -579,7 +651,6 @@ ok('blast radius carries the tool tier', radius.reachable.some(entry => entry.la
   && radius.reachable.some(entry => entry.label === 'read_secret' && entry.actionTier === 'unknown' && entry.highReach === true && entry.autoAllowable === false));
 
 section('Discovery keeps descriptions, and secret tool names stay out of outputs');
-const parse = require('../src/cli/discovery/parse');
 const fromConfig = parse.normalizeSpec({
   command: 'node',
   args: ['server.js'],

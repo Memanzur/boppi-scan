@@ -167,37 +167,101 @@ function descriptionConfirmed(text) {
   return true;
 }
 
-function schemaTexts(schema, out, depth) {
-  if (!schema || typeof schema !== 'object' || depth > 8) return out;
-  if (Array.isArray(schema)) {
-    for (const item of schema) schemaTexts(item, out, depth + 1);
-    return out;
+const NAME_READ_LIMIT = 120;
+const DESC_READ_LIMIT = 500;
+const TEXT_HARD_MAX = 8000;
+const SCHEMA_DEPTH = 32;
+const SCHEMA_NODES = 400;
+/** JSON Schema and MCP annotation keys. A custom key is inspected as text. */
+const SCHEMA_KEYS = new Set([
+  'type', 'properties', 'items', 'required', 'additionalProperties', 'additionalItems',
+  'anyOf', 'oneOf', 'allOf', 'not', 'if', 'then', 'else', '$ref', '$schema', '$id', '$defs',
+  '$anchor', '$dynamicRef', '$dynamicAnchor', '$vocabulary', 'definitions', 'patternProperties',
+  'unevaluatedProperties', 'unevaluatedItems', 'propertyNames', 'prefixItems', 'contains',
+  'dependentSchemas', 'dependentRequired', 'format', 'minimum', 'maximum', 'exclusiveMinimum',
+  'exclusiveMaximum', 'minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties',
+  'maxProperties', 'minContains', 'maxContains', 'uniqueItems', 'multipleOf', 'pattern',
+  'contentMediaType', 'contentEncoding', 'contentSchema', 'nullable', 'deprecated', 'readOnly',
+  'writeOnly', 'discriminator', 'xml', 'externalDocs', 'example',
+  'title', 'description', '$comment', 'examples', 'default', 'const', 'enum', 'summary',
+]);
+const PROSE_KEYS = new Set(['title', 'description', '$comment', 'examples', 'example', 'default', 'const', 'enum', 'summary']);
+const ANNOTATION_KEYS = new Set(['title', 'description', 'readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint', 'returnDirect']);
+const SCHEMA_ATOMS = new Set([
+  'string', 'number', 'integer', 'boolean', 'object', 'array', 'null', 'true', 'false',
+  'date-time', 'date', 'time', 'email', 'hostname', 'ipv4', 'ipv6', 'uri', 'uri-reference',
+  'uuid', 'regex', 'json-pointer', 'duration',
+]);
+const ID_PARENTS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
+
+function identifierOk(value) {
+  const tokens = tokenizeName(value);
+  if (!tokens.length) return true;
+  return tokens.every(token => {
+    const word = lemma(token);
+    if (DESTRUCTIVE.has(word) || WRITE.has(word) || SCHEMA_ATOMS.has(token) || SCHEMA_KEYS.has(token)) return true;
+    if (DUAL_USE.has(token) || DUAL_USE.has(word)) return isBenignNoun(token, word);
+    return READ.has(token) || READ.has(word) || NOUNS.has(token) || NOUNS.has(word) || isBenignNoun(token, word);
+  });
+}
+
+function pushText(acc, text) {
+  const raw = String(text || '');
+  if (!raw.trim()) return;
+  if (raw.length > TEXT_HARD_MAX) acc.incomplete = true;
+  acc.prose.push(raw.slice(0, TEXT_HARD_MAX));
+}
+
+/**
+ * Read every string in a schema or annotation tree.
+ * Hitting a depth or size limit sets incomplete so the tier cannot stay read.
+ */
+function walkTree(value, key, depth, acc) {
+  if (value == null) return;
+  if (depth > SCHEMA_DEPTH || acc.nodes > SCHEMA_NODES) {
+    acc.incomplete = true;
+    return;
   }
-  if (typeof schema.description === 'string' && schema.description.trim()) out.push(schema.description);
-  if (schema.properties && typeof schema.properties === 'object') {
-    for (const value of Object.values(schema.properties)) schemaTexts(value, out, depth + 1);
+  acc.nodes += 1;
+  if (typeof value === 'string') {
+    if ((key === 'type' || key === 'format' || key === '$ref' || key === '$schema' || key === '$id') && SCHEMA_ATOMS.has(value.trim().toLowerCase())) return;
+    pushText(acc, value);
+    return;
   }
-  if (schema.items) schemaTexts(schema.items, out, depth + 1);
-  for (const key of ['anyOf', 'oneOf', 'allOf']) {
-    if (Array.isArray(schema[key])) {
-      for (const item of schema[key]) schemaTexts(item, out, depth + 1);
+  if (typeof value === 'number' || typeof value === 'boolean') return;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (key === 'required' || key === 'dependentRequired') {
+        if (typeof item === 'string') acc.identifiers.push(item);
+        else walkTree(item, key, depth + 1, acc);
+      } else {
+        walkTree(item, key, depth + 1, acc);
+      }
     }
+    return;
   }
-  return out;
+  if (typeof value !== 'object') return;
+  const namesAreIds = ID_PARENTS.has(key);
+  for (const [childKey, child] of Object.entries(value)) {
+    const known = SCHEMA_KEYS.has(childKey) || ANNOTATION_KEYS.has(childKey) || PROSE_KEYS.has(childKey);
+    if (namesAreIds || !known) acc.identifiers.push(childKey);
+    walkTree(child, childKey, depth + 1, acc);
+  }
 }
 
-function toolTexts(entry) {
-  const texts = [];
-  if (typeof entry.description === 'string' && entry.description.trim()) texts.push(entry.description);
-  texts.push(...annotationTexts(entry));
-  schemaTexts(entry.inputSchema || entry.input_schema, texts, 0);
-  return texts;
-}
-
-function annotationTexts(tool) {
-  const annotations = tool && tool.annotations;
-  if (!annotations || typeof annotations !== 'object') return [];
-  return [annotations.title, annotations.description].filter(value => typeof value === 'string' && value.trim());
+function inspectEntry(entry) {
+  const acc = { prose: [], identifiers: [], incomplete: false, nodes: 0 };
+  if (entry && entry.schema_truncated === true) acc.incomplete = true;
+  if (entry && entry.description_truncated === true) acc.incomplete = true;
+  const description = entry && typeof entry.description === 'string' ? entry.description : '';
+  if (description.trim()) {
+    if (description.trim().length > DESC_READ_LIMIT) acc.incomplete = true;
+    pushText(acc, description);
+  }
+  walkTree(entry && entry.annotations, 'annotations', 0, acc);
+  walkTree(entry && (entry.inputSchema || entry.input_schema), 'schema', 0, acc);
+  walkTree(entry && (entry.outputSchema || entry.output_schema), 'schema', 0, acc);
+  return acc;
 }
 
 function nameIsAllowlisted(name, tokens) {
@@ -430,10 +494,14 @@ function labelOne(entry, context) {
   }
   const safeName = identity.name;
   const shown = publicName(safeName);
-  const tokens = tokenizeName(safeName);
+  const rawName = String(entry.name || '').trim();
+  const nameIncomplete = rawName.length > NAME_READ_LIMIT;
+  const tokens = tokenizeName(rawName.slice(0, TEXT_HARD_MAX));
   const named = nameTier(tokens, context.database);
   const fromName = named.tier;
-  const texts = toolTexts(entry);
+  const inspected = inspectEntry(entry);
+  if (nameIncomplete || rawName.length > TEXT_HARD_MAX) inspected.incomplete = true;
+  const texts = inspected.prose.concat(inspected.identifiers);
   const fromDescription = descriptionTier(texts.join(' '));
   const annotations = entry.annotations && typeof entry.annotations === 'object' ? entry.annotations : {};
   const destructiveHint = annotations.destructiveHint === true;
@@ -472,12 +540,17 @@ function labelOne(entry, context) {
     raised = true;
     reason = 'the annotation destructiveHint is set, so this tool is destructive and not auto-allowable.';
   }
-  const nameOk = nameIsAllowlisted(safeName, tokens);
-  const descriptionOk = texts.every(descriptionConfirmed);
+  const nameOk = nameIsAllowlisted(rawName.slice(0, TEXT_HARD_MAX), tokens);
+  const descriptionOk = inspected.prose.every(descriptionConfirmed) && inspected.identifiers.every(identifierOk);
   if (tier === 'read' && (!nameOk || !descriptionOk)) {
     tier = 'unknown';
     raised = true;
     reason = 'it is not on the read list, so this needs review and is not auto-allowable.';
+  }
+  if (tier === 'read' && inspected.incomplete) {
+    tier = 'unknown';
+    raised = true;
+    reason = 'the labeler did not inspect the whole tool text, so this needs review and is not auto-allowable.';
   }
   const secretName = tokens.some(token => SECRET_NAME.has(token));
   const credentialServer = context.roles.has('credential');
@@ -493,6 +566,7 @@ function labelOne(entry, context) {
     highReachEvidence = 'The tool name matches a secrets word on a word boundary, so this is high reach and not auto-allowable.';
   }
   const parts = [];
+  if (tier === 'unknown' && inspected.incomplete) parts.push('Tool text was not fully inspected.');
   if (tier === 'unknown' && !nameOk) parts.push('Name not fully recognized.');
   if (tier === 'unknown' && !descriptionOk) parts.push('Description not confirmed read only.');
   if (fromName) parts.push(`Tool name ${shown} matches ${fromName}.`);
@@ -507,7 +581,8 @@ function labelOne(entry, context) {
     && !highReach
     && !context.database
     && identity.plain
-    && safeName === String(entry.name || '').trim()
+    && safeName === rawName
+    && !inspected.incomplete
     && nameOk
     && descriptionOk
     && !openWorld
