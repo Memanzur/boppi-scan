@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch } = require('./mcpCatalog');
+const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch, normalizeHost } = require('./mcpCatalog');
 const { prepareToolName } = require('../engine/toolIdentity');
 const { installerPackage, commandStem, unwrapLaunch, isPackageSpec } = require('./discovery/secrets');
 
@@ -201,16 +201,19 @@ function identityTokens(name, server) {
   return tokens;
 }
 
+function canonicalPath(candidate) {
+  try { return fs.realpathSync(candidate); } catch (_) { return path.resolve(candidate); }
+}
+
 function pathScope(arg, home) {
   const value = String(arg).trim();
   const root = home || os.homedir();
-  const homeResolved = path.resolve(root);
   if (value === '/' || value === '\\' || /^[A-Za-z]:[\\/]?$/.test(value)) return 'root';
   if (value === '~' || value === '~/' || value === '~\\') return 'home';
   if (value === '$HOME' || value === '${HOME}' || /^%USERPROFILE%$/i.test(value)) return 'home';
-  const expanded = path.resolve(expandHome(value, root));
-  if (expanded === path.resolve('/')) return 'root';
-  if (expanded === homeResolved) return 'home';
+  const expanded = canonicalPath(expandHome(value, root));
+  if (expanded === canonicalPath('/')) return 'root';
+  if (expanded === canonicalPath(root)) return 'home';
   return 'scoped';
 }
 
@@ -236,9 +239,9 @@ function remoteHost(server) {
   let url;
   try { url = new URL(raw.trim()); } catch (_) { return null; }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
-  return url.host || null;
+  const host = normalizeHost(url.hostname);
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return null;
+  return host;
 }
 
 /**
@@ -337,7 +340,9 @@ function inferCapabilities(name, server, options = {}) {
     if (!looksLikeDirectory(arg)) continue;
     const scope = pathScope(arg, home);
     if (!filesystemScope || scopeRank[scope] > scopeRank[filesystemScope]) filesystemScope = scope;
-    if (isExistingDirectory(expandHome(arg, home))) filesystemPaths.push(arg);
+    // Root, a drive root, and home are broad from the spelling, even when that
+    // path does not exist on this computer. A symlink is resolved before the check.
+    if (scope === 'root' || scope === 'home' || isExistingDirectory(expandHome(arg, home))) filesystemPaths.push(arg);
   }
   if (filesystemPaths.length) {
     grant(['filesystem_access'], 'observed', 'directory arguments', `${filesystemPaths.length} director${filesystemPaths.length === 1 ? 'y' : 'ies'}`);

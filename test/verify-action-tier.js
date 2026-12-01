@@ -490,6 +490,17 @@ const protoKeyTier = label('proto-key', { url: 'https://tools.example.com/mcp', 
 ok('an own __proto__ key that deletes is not read', protoKeyTier && protoKeyTier.action_tier !== 'read' && protoKeyTier.auto_allowable === false);
 const oddDescription = one('read_file', { description: { text: 'Reads a file' } });
 ok('a description that is not a string is needs review', oddDescription.action_tier === 'unknown' && oddDescription.auto_allowable === false);
+const numberDescription = one('read_file', { description: 1 });
+ok('a numeric description is needs review and not auto-allowable', numberDescription.action_tier === 'unknown' && numberDescription.auto_allowable === false);
+const booleanDescription = one('read_file', { description: true });
+ok('a boolean description is needs review and not auto-allowable', booleanDescription.action_tier === 'unknown' && booleanDescription.auto_allowable === false);
+const numberTitle = one('read_file', { title: 1, description: 'Reads a file' });
+ok('a numeric title is needs review and not auto-allowable', numberTitle.action_tier === 'unknown' && numberTitle.auto_allowable === false);
+const booleanSummary = one('read_file', { summary: true, description: 'Reads a file' });
+ok('a boolean summary is needs review and not auto-allowable', booleanSummary.action_tier === 'unknown' && booleanSummary.auto_allowable === false);
+const bareTool = Object.assign(Object.create(null), { name: 'read_file', description: 'Reads a file' });
+const bareTier = label('bare-proto', { url: 'https://tools.example.invalid/mcp', tools: [bareTool] })[0];
+ok('a null prototype tool is needs review and not auto-allowable', bareTier && bareTier.action_tier === 'unknown' && bareTier.auto_allowable === false);
 let extraFuzz = 0;
 const extraRand = mix(7);
 for (let i = 0; i < 16; i += 1) {

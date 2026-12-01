@@ -157,13 +157,25 @@ function matchIdentity(token) {
   return { entry: hit.entry, key: hit.key, capabilities: capabilitiesForEntry(hit.entry), role: hit.entry.role };
 }
 
+/** Hostname only: lowercase, one trailing dot removed, and a numeric port dropped. */
+function normalizeHost(host) {
+  if (host == null) return '';
+  let key = String(host).trim().toLowerCase();
+  if (key.startsWith('[') && key.includes(']')) key = key.slice(1, key.indexOf(']'));
+  if (key.endsWith('.')) key = key.slice(0, -1);
+  if (/^[^\s:]+:\d+$/.test(key)) key = key.replace(/:\d+$/, '');
+  return key;
+}
+
 function matchHost(host) {
   if (!host) return null;
-  const entry = byHost.get(String(host).toLowerCase());
+  const key = normalizeHost(host);
+  if (!key) return null;
+  const entry = byHost.get(key);
   if (!entry) return null;
-  return { entry, key: host, capabilities: capabilitiesForEntry(entry), role: entry.role };
+  return { entry, key, capabilities: capabilitiesForEntry(entry), role: entry.role };
 }
 
 module.exports = {
-  CATALOG, ROLE_CAPABILITIES, DATA_SOURCE_ROLES, REMOTE_WRITE_ROLES, capabilitiesForRole, derivedKeys, matchIdentity, matchHost, exactPackageMatch,
+  CATALOG, ROLE_CAPABILITIES, DATA_SOURCE_ROLES, REMOTE_WRITE_ROLES, capabilitiesForRole, derivedKeys, matchIdentity, matchHost, normalizeHost, exactPackageMatch,
 };

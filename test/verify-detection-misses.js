@@ -104,6 +104,14 @@ const unknown = infer('remote', { url: 'https://tools.example.invalid/mcp' });
 ok('an unknown https host is observed network only', unknown.capabilityGrades.network_access === 'observed' && !unknown.capabilities.includes('sensitive_read'));
 const loop = infer('remote', { url: 'http://127.0.0.1:9/mcp' });
 ok('loopback is not network access', !loop.capabilities.includes('network_access'));
+const sentryPort = infer('remote', { url: 'https://mcp.sentry.dev:8443/mcp' });
+ok('a non-default port on Sentry still matches the catalog', allow(sentryPort, 'sensitive_read') && sentryPort.inferences.some(item => item.grade === 'allowlist' && item.label === 'sentry'));
+const figmaPort = infer('remote', { url: 'https://mcp.figma.com:8443/mcp' });
+ok('a non-default port on Figma still matches the catalog', allow(figmaPort, 'sensitive_read') && figmaPort.inferences.some(item => item.grade === 'allowlist' && item.label === 'figma'));
+const sentryDot = infer('remote', { url: 'https://mcp.sentry.dev./mcp' });
+ok('a trailing dot on Sentry still matches the catalog', allow(sentryDot, 'sensitive_read') && sentryDot.inferences.some(item => item.grade === 'allowlist' && item.label === 'sentry'));
+const supabaseDot = infer('remote', { url: 'https://mcp.supabase.com./mcp?read_only=true' });
+ok('a trailing dot on Supabase still matches the catalog', allow(supabaseDot, 'sensitive_read') && supabaseDot.inferences.some(item => item.grade === 'allowlist' && item.label === 'supabase'));
 
 console.log('\nDirectory scope');
 const root = rulesFor({ files: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem@0.6.2', '/'] } });
@@ -128,6 +136,14 @@ const urlWord = rulesFor({ notes: { command: 'node', args: ['server.js'], url: '
 ok('the word filesystem in a URL is not a broad finding', !urlWord.has('AE-006'));
 const namedProject = rulesFor({ filesystem: { command: 'node', args: ['server.js', path.join(home, 'proj')] } });
 ok('a project directory on a server named filesystem stays scoped', namedProject.has('AE-008') && !namedProject.has('AE-006'));
+const link = path.join(home, 'link-to-root');
+fs.symlinkSync('/', link);
+const symlinkRoot = rulesFor({ files: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem@0.6.2', link] } });
+ok('a symlink to the root is a broad file finding', symlinkRoot.has('AE-006') && !symlinkRoot.has('AE-008'));
+const driveRoot = rulesFor({ tool: { command: 'node', args: ['server.js', 'C:\\'] } });
+ok('a Windows drive root is broad even when that path is not on this computer', driveRoot.has('AE-006'));
+const driveSlash = rulesFor({ tool: { command: 'node', args: ['server.js', 'C:/'] } });
+ok('C:/ is a broad file finding on this computer', driveSlash.has('AE-006'));
 
 fs.rmSync(home, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

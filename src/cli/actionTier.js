@@ -220,7 +220,8 @@ function pushText(acc, text) {
 function oddPrototype(value) {
   if (!value || typeof value !== 'object') return false;
   const proto = Object.getPrototypeOf(value);
-  return proto !== Object.prototype && proto !== Array.prototype && proto !== null;
+  if (Array.isArray(value)) return proto !== Array.prototype;
+  return proto !== Object.prototype;
 }
 
 /**
@@ -229,7 +230,10 @@ function oddPrototype(value) {
  * limit means the tier cannot stay read.
  */
 function walkTree(value, key, depth, acc) {
-  if (value == null) return;
+  if (value == null) {
+    if (STRING_FIELDS.has(key)) acc.odd = true;
+    return;
+  }
   if (depth > SCHEMA_DEPTH || acc.nodes > SCHEMA_NODES) {
     acc.incomplete = true;
     return;
@@ -241,7 +245,10 @@ function walkTree(value, key, depth, acc) {
     pushText(acc, value);
     return;
   }
-  if (typeof value === 'number' || typeof value === 'boolean') return;
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    if (STRING_FIELDS.has(key)) acc.odd = true;
+    return;
+  }
   if (typeof value !== 'object') {
     acc.odd = true;
     return;
