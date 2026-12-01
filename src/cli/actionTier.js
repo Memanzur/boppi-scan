@@ -193,6 +193,11 @@ const SCHEMA_ATOMS = new Set([
   'uuid', 'regex', 'json-pointer', 'duration',
 ]);
 const ID_PARENTS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
+const TOOL_KEYS = new Set([
+  'name', 'id', 'annotations', 'inputSchema', 'input_schema', 'outputSchema', 'output_schema',
+  'readOnly', 'schema_truncated', 'description_truncated', 'text_untrusted',
+]);
+const STRING_FIELDS = new Set(['description', 'title', 'summary', '$comment', 'example']);
 
 function identifierOk(value) {
   const tokens = tokenizeName(value);
@@ -212,9 +217,16 @@ function pushText(acc, text) {
   acc.prose.push(raw.slice(0, TEXT_HARD_MAX));
 }
 
+function oddPrototype(value) {
+  if (!value || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto !== Object.prototype && proto !== Array.prototype && proto !== null;
+}
+
 /**
- * Read every string in a schema or annotation tree.
- * Hitting a depth or size limit sets incomplete so the tier cannot stay read.
+ * Read every string on a tool, including inherited enumerable fields.
+ * A non-plain prototype, a non-string where a string was expected, or a depth
+ * limit means the tier cannot stay read.
  */
 function walkTree(value, key, depth, acc) {
   if (value == null) return;
@@ -224,43 +236,47 @@ function walkTree(value, key, depth, acc) {
   }
   acc.nodes += 1;
   if (typeof value === 'string') {
+    if (key === 'description' && value.trim().length > DESC_READ_LIMIT) acc.incomplete = true;
     if ((key === 'type' || key === 'format' || key === '$ref' || key === '$schema' || key === '$id') && SCHEMA_ATOMS.has(value.trim().toLowerCase())) return;
     pushText(acc, value);
     return;
   }
   if (typeof value === 'number' || typeof value === 'boolean') return;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (key === 'required' || key === 'dependentRequired') {
-        if (typeof item === 'string') acc.identifiers.push(item);
-        else walkTree(item, key, depth + 1, acc);
-      } else {
-        walkTree(item, key, depth + 1, acc);
-      }
-    }
+  if (typeof value !== 'object') {
+    acc.odd = true;
     return;
   }
-  if (typeof value !== 'object') return;
+  if (oddPrototype(value)) acc.odd = true;
+  if (!Array.isArray(value) && STRING_FIELDS.has(key)) acc.odd = true;
+  if (Array.isArray(value) && STRING_FIELDS.has(key)) acc.odd = true;
   const namesAreIds = ID_PARENTS.has(key);
-  for (const [childKey, child] of Object.entries(value)) {
-    const known = SCHEMA_KEYS.has(childKey) || ANNOTATION_KEYS.has(childKey) || PROSE_KEYS.has(childKey);
+  const seen = new Set();
+  for (const childKey in value) {
+    if (seen.has(childKey)) continue;
+    seen.add(childKey);
+    if (depth === 0 && (childKey === 'name' || childKey === 'id')) continue;
+    if (Array.isArray(value) && String(Number(childKey)) === childKey) {
+      const index = Number(childKey);
+      if (index >= 0 && index < value.length) {
+        const item = value[index];
+        if ((key === 'required' || key === 'dependentRequired') && typeof item === 'string') acc.identifiers.push(item);
+        else walkTree(item, key, depth + 1, acc);
+        continue;
+      }
+    }
+    const own = Object.prototype.hasOwnProperty.call(value, childKey);
+    if (!own) acc.odd = true;
+    const child = value[childKey];
+    const known = SCHEMA_KEYS.has(childKey) || ANNOTATION_KEYS.has(childKey) || PROSE_KEYS.has(childKey) || TOOL_KEYS.has(childKey);
     if (namesAreIds || !known) acc.identifiers.push(childKey);
     walkTree(child, childKey, depth + 1, acc);
   }
 }
 
 function inspectEntry(entry) {
-  const acc = { prose: [], identifiers: [], incomplete: false, nodes: 0 };
-  if (entry && entry.schema_truncated === true) acc.incomplete = true;
-  if (entry && entry.description_truncated === true) acc.incomplete = true;
-  const description = entry && typeof entry.description === 'string' ? entry.description : '';
-  if (description.trim()) {
-    if (description.trim().length > DESC_READ_LIMIT) acc.incomplete = true;
-    pushText(acc, description);
-  }
-  walkTree(entry && entry.annotations, 'annotations', 0, acc);
-  walkTree(entry && (entry.inputSchema || entry.input_schema), 'schema', 0, acc);
-  walkTree(entry && (entry.outputSchema || entry.output_schema), 'schema', 0, acc);
+  const acc = { prose: [], identifiers: [], incomplete: false, odd: false, nodes: 0 };
+  if (entry && (entry.schema_truncated === true || entry.description_truncated === true || entry.text_untrusted === true)) acc.incomplete = true;
+  walkTree(entry, 'tool', 0, acc);
   return acc;
 }
 
@@ -465,7 +481,7 @@ function toolEntries(list) {
     }
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const raw = typeof entry.name === 'string' ? entry.name : (typeof entry.id === 'string' ? entry.id : '');
-      if (raw.trim()) entries.push({ ...entry, name: raw.trim() });
+      if (raw.trim()) entries.push(entry);
     }
   }
   return entries;
@@ -484,7 +500,8 @@ function blocked(name, evidence, highReach, highReachEvidence) {
 }
 
 function labelOne(entry, context) {
-  const identity = prepareToolName(entry.name);
+  const rawName = String(typeof entry.name === 'string' && entry.name.trim() ? entry.name : (typeof entry.id === 'string' ? entry.id : '')).trim();
+  const identity = prepareToolName(rawName);
   if (!identity.name) return null;
   if (identity.secret) {
     return blocked(identity.name, 'Tool name redacted because it matched a secret pattern.');
@@ -494,7 +511,6 @@ function labelOne(entry, context) {
   }
   const safeName = identity.name;
   const shown = publicName(safeName);
-  const rawName = String(entry.name || '').trim();
   const nameIncomplete = rawName.length > NAME_READ_LIMIT;
   const tokens = tokenizeName(rawName.slice(0, TEXT_HARD_MAX));
   const named = nameTier(tokens, context.database);
@@ -547,10 +563,12 @@ function labelOne(entry, context) {
     raised = true;
     reason = 'it is not on the read list, so this needs review and is not auto-allowable.';
   }
-  if (tier === 'read' && inspected.incomplete) {
+  if (tier === 'read' && (inspected.incomplete || inspected.odd)) {
     tier = 'unknown';
     raised = true;
-    reason = 'the labeler did not inspect the whole tool text, so this needs review and is not auto-allowable.';
+    reason = inspected.odd
+      ? 'the tool text was not a plain string tree, so this needs review and is not auto-allowable.'
+      : 'the labeler did not inspect the whole tool text, so this needs review and is not auto-allowable.';
   }
   const secretName = tokens.some(token => SECRET_NAME.has(token));
   const credentialServer = context.roles.has('credential');
@@ -566,6 +584,7 @@ function labelOne(entry, context) {
     highReachEvidence = 'The tool name matches a secrets word on a word boundary, so this is high reach and not auto-allowable.';
   }
   const parts = [];
+  if (tier === 'unknown' && inspected.odd) parts.push('Tool text was not a plain value.');
   if (tier === 'unknown' && inspected.incomplete) parts.push('Tool text was not fully inspected.');
   if (tier === 'unknown' && !nameOk) parts.push('Name not fully recognized.');
   if (tier === 'unknown' && !descriptionOk) parts.push('Description not confirmed read only.');
@@ -583,6 +602,7 @@ function labelOne(entry, context) {
     && identity.plain
     && safeName === rawName
     && !inspected.incomplete
+    && !inspected.odd
     && nameOk
     && descriptionOk
     && !openWorld

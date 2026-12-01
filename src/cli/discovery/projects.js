@@ -52,7 +52,7 @@ function walkProjectConfigs(home) {
     considerFile(path.join(dir, '.cursor', 'mcp.json'), 'cursor');
     if (depth >= MAX_DEPTH) return;
     let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) {
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en')); } catch (error) {
       if (error.code === 'EACCES' || error.code === 'EPERM' || error.code === 'ELOOP') found.push({ path: dir, kind: 'blocked' });
       return;
     }

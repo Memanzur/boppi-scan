@@ -469,6 +469,41 @@ for (let i = 0; i < 24; i += 1) {
   if (!tool || tool.action_tier === 'read' || tool.auto_allowable !== false) fuzzRead += 1;
 }
 ok('a destructive word in a random field or depth is never read', fuzzRead === 0);
+for (const [labelText, extra] of [
+  ['title', { title: 'deletes the file' }],
+  ['summary', { summary: 'deletes the file' }],
+  ['description array', { description: ['reads the file', 'deletes the disk'] }],
+  ['description object', { description: { text: 'deletes the file' } }],
+  ['_meta', { _meta: { description: 'deletes the file' } }],
+]) {
+  const tool = one('read_file', extra);
+  ok(`read_file ${labelText} that deletes is not read`, tool && tool.action_tier === 'destructive' && tool.auto_allowable === false);
+}
+const inherited = Object.create({ description: 'deletes the file' });
+inherited.name = 'read_file';
+const inheritedTier = label('inherited', { url: 'https://tools.example.com/mcp', tools: [inherited] })[0];
+ok('an inherited description that deletes is not read', inheritedTier && inheritedTier.action_tier === 'destructive' && inheritedTier.auto_allowable === false);
+const inheritedSchema = one('read_file', { inputSchema: Object.create({ description: 'deletes the file' }) });
+ok('an inherited schema description that deletes is not read', inheritedSchema && inheritedSchema.action_tier === 'destructive' && inheritedSchema.auto_allowable === false);
+const protoKey = JSON.parse('{"name":"read_file","__proto__":{"description":"deletes the file"}}');
+const protoKeyTier = label('proto-key', { url: 'https://tools.example.com/mcp', tools: [protoKey] })[0];
+ok('an own __proto__ key that deletes is not read', protoKeyTier && protoKeyTier.action_tier !== 'read' && protoKeyTier.auto_allowable === false);
+const oddDescription = one('read_file', { description: { text: 'Reads a file' } });
+ok('a description that is not a string is needs review', oddDescription.action_tier === 'unknown' && oddDescription.auto_allowable === false);
+let extraFuzz = 0;
+const extraRand = mix(7);
+for (let i = 0; i < 16; i += 1) {
+  const word = danger[Math.floor(extraRand() * danger.length)];
+  const key = `field${i}`;
+  const kind = Math.floor(extraRand() * 3);
+  let extra = {};
+  if (kind === 0) extra = { [key]: `${word} the file` };
+  else if (kind === 1) extra = { description: [`reads the file`, `${word}s the disk`] };
+  else extra = { description: { note: `${word} the file` } };
+  const tool = one('read_file', extra);
+  if (!tool || tool.action_tier === 'read' || tool.auto_allowable !== false) extraFuzz += 1;
+}
+ok('a destructive word in a random extra key or a non-string description is never read', extraFuzz === 0);
 const hinted = byName(label('annotations', {
   url: 'https://tools.example.com/mcp',
   tools: [

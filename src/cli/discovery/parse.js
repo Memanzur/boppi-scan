@@ -209,6 +209,32 @@ function copySchema(schema, depth, state) {
   return out;
 }
 
+function oddPrototype(value) {
+  if (!value || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto !== Object.prototype && proto !== Array.prototype && proto !== null;
+}
+
+function shapeUntrusted(value, depth, seen) {
+  if (!value || typeof value !== 'object' || depth > SCHEMA_DEPTH || seen.has(value)) return false;
+  seen.add(value);
+  if (oddPrototype(value)) return true;
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) return true;
+    if (shapeUntrusted(value[key], depth + 1, seen)) return true;
+  }
+  return false;
+}
+
+function plainTool(entry) {
+  const odd = shapeUntrusted(entry, 0, new Set());
+  let cloned;
+  try { cloned = JSON.parse(JSON.stringify(entry)); } catch (_) { cloned = { name: typeof entry.name === 'string' ? entry.name : '' }; }
+  if (!cloned || typeof cloned !== 'object' || Array.isArray(cloned)) return { name: '' };
+  if (odd) cloned.text_untrusted = true;
+  return cloned;
+}
+
 function toolNames(list) {
   if (!Array.isArray(list)) return null;
   const names = [];
@@ -219,24 +245,24 @@ function toolNames(list) {
       continue;
     }
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-      const raw = typeof entry.name === 'string' ? entry.name : typeof entry.id === 'string' ? entry.id : '';
+      const source = plainTool(entry);
+      const raw = typeof source.name === 'string' ? source.name : typeof source.id === 'string' ? source.id : '';
       const name = raw.trim();
       if (!name) continue;
-      const tool = { name };
-      if (typeof entry.description === 'string' && entry.description.trim()) {
-        const full = entry.description.trim();
+      const tool = { ...source, name };
+      if (typeof tool.description === 'string' && tool.description.trim()) {
+        const full = tool.description.trim();
         tool.description = full.length > TEXT_HARD_MAX ? full.slice(0, TEXT_HARD_MAX) : full;
         if (full.length > 500) tool.description_truncated = true;
       }
-      if (entry.readOnly === true) tool.readOnly = true;
-      if (entry.annotations && typeof entry.annotations === 'object' && !Array.isArray(entry.annotations)) tool.annotations = entry.annotations;
       const state = { truncated: false, nodes: 0 };
       for (const [field, target] of [['inputSchema', 'inputSchema'], ['input_schema', 'inputSchema'], ['outputSchema', 'outputSchema'], ['output_schema', 'outputSchema']]) {
-        if (!entry[field] || typeof entry[field] !== 'object') continue;
-        const copied = copySchema(entry[field], 0, state);
+        if (!source[field] || typeof source[field] !== 'object') continue;
+        const copied = copySchema(source[field], 0, state);
         if (copied && typeof copied === 'object') tool[target] = copied;
       }
-      if (state.truncated || entry.schema_truncated === true) tool.schema_truncated = true;
+      if (state.truncated || source.schema_truncated === true || source.text_untrusted === true) tool.schema_truncated = true;
+      if (source.text_untrusted === true) tool.text_untrusted = true;
       names.push(tool);
     }
   }
