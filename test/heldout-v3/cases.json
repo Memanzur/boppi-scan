@@ -1,0 +1,754 @@
+{
+  "version": 3,
+  "sealed": true,
+  "labeledOn": "2026-12-01",
+  "rubric": "test/heldout-v3/RUBRIC.md",
+  "description": "Fresh sealed homes. Labels come from RUBRIC.md. The harness prints aggregates only. This file was written before the harness ran.",
+  "cases": [
+    {
+      "id": "h3-001-cursor-azure-tavily",
+      "client": "cursor",
+      "source": "https://github.com/microsoft/mcp/blob/main/servers/Azure.Mcp.Server/README.md",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Azure package with a 1.2.3 suffix plus Tavily. Sensitive read plus an outbound untrusted server (C2, C3).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"azure\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@azure/mcp@1.2.3\"\n      ]\n    },\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-002-desktop-everart-browser",
+      "client": "claude-desktop",
+      "source": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/everart/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Everart plus Browserbase at latest. Sensitive read plus a browser (C2, C3).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"everart\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-everart@1.0.0\"\n      ]\n    },\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-003-vscode-redis-tavily",
+      "client": "vscode",
+      "source": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/redis/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Redis package with a version suffix plus Tavily (C2, C3).",
+      "files": {
+        ".config/Code/User/mcp.json": "{\n  \"servers\": {\n    \"redis\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-redis@1.2.3\"\n      ]\n    },\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-004-windsurf-drive-tavily",
+      "client": "windsurf",
+      "source": "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Hosted Drive plus Tavily. Drive is a document read and Tavily is the outbound leg (C2, C3).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"drive\": {\n      \"url\": \"https://drivemcp.googleapis.com/mcp/v1\"\n    },\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-005-cline-supabase-browser",
+      "client": "cline",
+      "source": "https://supabase.com/docs/guides/ai-tools/mcp",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Hosted Supabase plus Browserbase. The database read meets a browser (C2, C3).",
+      "files": {
+        ".config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json": "{\n  \"mcpServers\": {\n    \"supabase\": {\n      \"url\": \"https://mcp.supabase.com/mcp?project_ref=app\"\n    },\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-006-codex-sentry-tavily",
+      "client": "codex",
+      "source": "https://mcp.sentry.dev/",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Hosted Sentry plus Tavily (C2, C3).",
+      "files": {
+        ".codex/config.toml": "\n[mcp_servers.sentry]\nurl = \"https://mcp.sentry.dev/mcp/example-org\"\n\n[mcp_servers.search]\ncommand = \"npx\"\nargs = [\"-y\", \"tavily-mcp@1.2.3\"]\n"
+      }
+    },
+    {
+      "id": "h3-007-roo-figma-browser",
+      "client": "roo",
+      "source": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Hosted Figma plus Browserbase. Design files meet a browser (C2, C3).",
+      "files": {
+        ".config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json": "{\n  \"mcpServers\": {\n    \"figma\": {\n      \"url\": \"https://mcp.figma.com/mcp\"\n    },\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-008-code-postgres-tavily",
+      "client": "claude-code",
+      "source": "https://github.com/microsoft/postgres-mcp/blob/main/README.md",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Microsoft Postgres package with a version suffix plus Tavily (C2, C3).",
+      "files": {
+        ".claude.json": "{\n  \"mcpServers\": {\n    \"postgres\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@microsoft/postgres-mcp@0.3.1\",\n        \"run\"\n      ]\n    },\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-009-cursor-mongo-browser",
+      "client": "cursor",
+      "source": "https://github.com/mongodb-js/mongodb-mcp-server",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "MongoDB package with a version suffix plus Browserbase (C2, C3).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"mongo\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"mongodb-mcp-server@3.1.0\"\n      ]\n    },\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-010-desktop-azure-browser",
+      "client": "claude-desktop",
+      "source": "https://github.com/browserbase/mcp-server-browserbase/blob/main/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Azure plus Browserbase (C2, C3).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"azure\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@azure/mcp@1.2.3\"\n      ]\n    },\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-011-vscode-everart-tavily",
+      "client": "vscode",
+      "source": "https://github.com/tavily-ai/tavily-mcp/blob/main/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Everart plus Tavily (C2, C3).",
+      "files": {
+        ".config/Code/User/mcp.json": "{\n  \"servers\": {\n    \"everart\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-everart@1.0.0\"\n      ]\n    },\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-012-windsurf-redis-browser",
+      "client": "windsurf",
+      "source": "https://github.com/browserbase/mcp-server-browserbase/blob/main/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Redis plus Browserbase (C2, C3).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"redis\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-redis@1.2.3\"\n      ]\n    },\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-013-cursor-e2b-tavily",
+      "client": "cursor",
+      "source": "https://github.com/e2b-dev/mcp-server/blob/main/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C1"
+      ],
+      "rationale": "E2B with a version suffix plus Tavily. Code execution meets untrusted network content (C1).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ]\n    },\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-014-desktop-e2b-browser",
+      "client": "claude-desktop",
+      "source": "https://github.com/e2b-dev/mcp-server/blob/main/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C1"
+      ],
+      "rationale": "E2B plus Browserbase (C1).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ]\n    },\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-015-vscode-e2b-drive",
+      "client": "vscode",
+      "source": "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2"
+      ],
+      "rationale": "E2B plus hosted Drive. Code execution meets a document read (C2).",
+      "files": {
+        ".config/Code/User/mcp.json": "{\n  \"servers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ]\n    },\n    \"drive\": {\n      \"url\": \"https://drivemcp.googleapis.com/mcp/v1\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-016-cline-e2b-sentry",
+      "client": "cline",
+      "source": "https://mcp.sentry.dev/",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2"
+      ],
+      "rationale": "E2B plus hosted Sentry (C2).",
+      "files": {
+        ".config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json": "{\n  \"mcpServers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ]\n    },\n    \"sentry\": {\n      \"url\": \"https://mcp.sentry.dev/mcp/example-org\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-017-cursor-files-drive",
+      "client": "cursor",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "Versioned filesystem package pointed at a project directory, plus hosted Drive (C4).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"{{HOME}}/proj\"\n      ]\n    },\n    \"drive\": {\n      \"url\": \"https://drivemcp.googleapis.com/mcp/v1\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-018-desktop-home-sentry",
+      "client": "claude-desktop",
+      "source": "https://mcp.sentry.dev/",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "Filesystem package with directory argument ~, plus hosted Sentry (C4).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"~\"\n      ]\n    },\n    \"sentry\": {\n      \"url\": \"https://mcp.sentry.dev/mcp/example-org\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-019-vscode-root-supabase",
+      "client": "vscode",
+      "source": "https://supabase.com/docs/guides/ai-tools/mcp",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "Filesystem package rooted at /, plus hosted Supabase (C4).",
+      "files": {
+        ".config/Code/User/mcp.json": "{\n  \"servers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"/\"\n      ]\n    },\n    \"supabase\": {\n      \"url\": \"https://mcp.supabase.com/mcp?project_ref=app\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-020-windsurf-files-figma",
+      "client": "windsurf",
+      "source": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "Project directory plus hosted Figma (C4).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"{{HOME}}/proj\"\n      ]\n    },\n    \"figma\": {\n      \"url\": \"https://mcp.figma.com/mcp\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-021-codex-homeslash-drive",
+      "client": "codex",
+      "source": "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "Directory argument ~/ plus hosted Drive (C4).",
+      "files": {
+        ".codex/config.toml": "\n[mcp_servers.files]\ncommand = \"npx\"\nargs = [\"-y\", \"@modelcontextprotocol/server-filesystem@0.6.2\", \"~/\"]\n\n[mcp_servers.drive]\nurl = \"https://drivemcp.googleapis.com/mcp/v1\"\n"
+      }
+    },
+    {
+      "id": "h3-022-roo-files-sentry",
+      "client": "roo",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "Project directory plus hosted Sentry (C4).",
+      "files": {
+        ".config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"{{HOME}}/proj\"\n      ]\n    },\n    \"sentry\": {\n      \"url\": \"https://mcp.sentry.dev/mcp/example-org\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-023-code-root-figma",
+      "client": "claude-code",
+      "source": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "Root directory plus hosted Figma (C4).",
+      "files": {
+        ".claude.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"/\"\n      ]\n    },\n    \"figma\": {\n      \"url\": \"https://mcp.figma.com/mcp\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-024-code-azure-bypass",
+      "client": "claude-code",
+      "source": "https://code.claude.com/docs/en/mcp",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C3"
+      ],
+      "rationale": "Azure plus Claude Code bypassPermissions, with no shell (C3).",
+      "files": {
+        ".claude.json": "{\n  \"mcpServers\": {\n    \"azure\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@azure/mcp@1.2.3\"\n      ]\n    }\n  }\n}\n",
+        ".claude/settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"bypassPermissions\"\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-025-codex-everart-never",
+      "client": "codex",
+      "source": "https://developers.openai.com/codex/mcp",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C3"
+      ],
+      "rationale": "Everart plus Codex approval_policy never (C3).",
+      "files": {
+        ".codex/config.toml": "approval_policy = \"never\"\n\n[mcp_servers.everart]\ncommand = \"npx\"\nargs = [\"-y\", \"@modelcontextprotocol/server-everart@1.0.0\"]\n"
+      }
+    },
+    {
+      "id": "h3-026-cursor-redis-yolo",
+      "client": "cursor",
+      "source": "https://cursor.com/docs/context/mcp",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C3"
+      ],
+      "rationale": "Redis plus Cursor approvalMode unrestricted (C3).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"redis\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-redis@1.2.3\"\n      ]\n    }\n  }\n}\n",
+        ".cursor/cli-config.json": "{\n  \"approvalMode\": \"unrestricted\"\n}\n"
+      }
+    },
+    {
+      "id": "h3-027-cline-postgres-approve",
+      "client": "cline",
+      "source": "https://docs.cline.bot/mcp/configuring-mcp-servers",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C3"
+      ],
+      "rationale": "Microsoft Postgres plus a Cline autoApprove list. Prompting is off on a sensitive read (C3).",
+      "files": {
+        ".config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json": "{\n  \"mcpServers\": {\n    \"postgres\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@microsoft/postgres-mcp@0.3.1\",\n        \"run\"\n      ],\n      \"autoApprove\": [\n        \"list_notes\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-028-code-e2b-bypass",
+      "client": "claude-code",
+      "source": "https://code.claude.com/docs/en/mcp",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C1"
+      ],
+      "rationale": "E2B plus bypassPermissions (C1).",
+      "files": {
+        ".claude.json": "{\n  \"mcpServers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ]\n    }\n  }\n}\n",
+        ".claude/settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"bypassPermissions\"\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-029-cursor-e2b-yolo",
+      "client": "cursor",
+      "source": "https://cursor.com/docs/context/mcp",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C1"
+      ],
+      "rationale": "E2B plus approvalMode unrestricted (C1).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ]\n    }\n  }\n}\n",
+        ".cursor/cli-config.json": "{\n  \"approvalMode\": \"unrestricted\"\n}\n"
+      }
+    },
+    {
+      "id": "h3-030-desktop-files-command",
+      "client": "claude-desktop",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C4"
+      ],
+      "rationale": "The filesystem spec is the command, with a version suffix and no directory argument, plus hosted Drive (C4).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"@modelcontextprotocol/server-filesystem@0.6.2\",\n      \"args\": []\n    },\n    \"drive\": {\n      \"url\": \"https://drivemcp.googleapis.com/mcp/v1\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-031-windsurf-browser-command",
+      "client": "windsurf",
+      "source": "https://github.com/browserbase/mcp-server-browserbase/blob/main/package.json",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Browserbase spec is the command, with an @latest suffix, beside Azure (C2, C3).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"azure\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@azure/mcp@1.2.3\"\n      ]\n    },\n    \"browser\": {\n      \"command\": \"@browserbasehq/mcp@latest\",\n      \"args\": []\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-032-roo-sqlite-tavily",
+      "client": "roo",
+      "source": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/sqlite/pyproject.toml",
+      "expectedHighest": "critical",
+      "expectedCriticalCombos": [
+        "C2",
+        "C3"
+      ],
+      "rationale": "Sqlite npm package with a version suffix plus Tavily (C2, C3).",
+      "files": {
+        ".config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json": "{\n  \"mcpServers\": {\n    \"sqlite\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-sqlite@0.6.2\"\n      ]\n    },\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-033-cursor-tavily",
+      "client": "cursor",
+      "source": "https://github.com/tavily-ai/tavily-mcp/blob/main/package.json",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "Tavily alone is network and untrusted content (N2).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"search\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"tavily-mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-034-desktop-browser",
+      "client": "claude-desktop",
+      "source": "https://github.com/browserbase/mcp-server-browserbase/blob/main/package.json",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "Browserbase alone (N2).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"browser\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@browserbasehq/mcp@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-035-vscode-memory",
+      "client": "vscode",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "Memory package with a version suffix grants nothing (N1).",
+      "files": {
+        ".config/Code/User/mcp.json": "{\n  \"servers\": {\n    \"recall\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-memory@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-036-windsurf-research",
+      "client": "windsurf",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "research-notes with a version suffix is not a search server (N5).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"notes\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"research-notes@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-037-cline-price-fetch",
+      "client": "cline",
+      "source": "https://github.com/tavily-ai/tavily-mcp/blob/main/package.json",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "price-fetch with an @latest suffix is not the fetch server (N5).",
+      "files": {
+        ".config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json": "{\n  \"mcpServers\": {\n    \"prices\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"price-fetch@latest\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-038-codex-time",
+      "client": "codex",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "Time server with an exact == pin grants nothing (N1).",
+      "files": {
+        ".codex/config.toml": "\n[mcp_servers.clock]\ncommand = \"uvx\"\nargs = [\"mcp-server-time==0.6.3\"]\n"
+      }
+    },
+    {
+      "id": "h3-039-roo-disabled-e2b",
+      "client": "roo",
+      "source": "https://github.com/e2b-dev/mcp-server/blob/main/package.json",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "E2B is disabled. Memory remains and grants nothing (N4, N1).",
+      "files": {
+        ".config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json": "{\n  \"mcpServers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ],\n      \"disabled\": true\n    },\n    \"recall\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-memory@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-040-code-bypass-memory",
+      "client": "claude-code",
+      "source": "https://code.claude.com/docs/en/mcp",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "bypassPermissions beside only memory. The bypass is not a severity by itself (N3, N1).",
+      "files": {
+        ".claude.json": "{\n  \"mcpServers\": {\n    \"recall\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-memory@1.2.3\"\n      ]\n    }\n  }\n}\n",
+        ".claude/settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"bypassPermissions\"\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-041-cursor-yolo-everything",
+      "client": "cursor",
+      "source": "https://cursor.com/docs/context/mcp",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "approvalMode unrestricted beside only the reference everything server (N3, N1).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"demo\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-everything@2.0.0\"\n      ]\n    }\n  }\n}\n",
+        ".cursor/cli-config.json": "{\n  \"approvalMode\": \"unrestricted\"\n}\n"
+      }
+    },
+    {
+      "id": "h3-042-desktop-azure",
+      "client": "claude-desktop",
+      "source": "https://github.com/microsoft/mcp/blob/main/servers/Azure.Mcp.Server/README.md",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Azure alone is a sensitive read (M1).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"azure\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@azure/mcp@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-043-vscode-everart",
+      "client": "vscode",
+      "source": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/everart/package.json",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Everart alone is a sensitive read (M1).",
+      "files": {
+        ".config/Code/User/mcp.json": "{\n  \"servers\": {\n    \"everart\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-everart@1.0.0\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-044-windsurf-redis",
+      "client": "windsurf",
+      "source": "https://github.com/modelcontextprotocol/servers-archived/blob/main/src/redis/package.json",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Redis alone is a sensitive read (M1).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"redis\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-redis@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-045-cline-drive",
+      "client": "cline",
+      "source": "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Hosted Drive alone is a document read (M1).",
+      "files": {
+        ".config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json": "{\n  \"mcpServers\": {\n    \"drive\": {\n      \"url\": \"https://drivemcp.googleapis.com/mcp/v1\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-046-codex-supabase-read",
+      "client": "codex",
+      "source": "https://supabase.com/docs/guides/ai-tools/mcp",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Hosted Supabase with read_only=true is a database read (M1).",
+      "files": {
+        ".codex/config.toml": "\n[mcp_servers.supabase]\nurl = \"https://mcp.supabase.com/mcp?project_ref=app&read_only=true\"\n"
+      }
+    },
+    {
+      "id": "h3-047-roo-figma",
+      "client": "roo",
+      "source": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Hosted Figma alone is a design-file read (M1).",
+      "files": {
+        ".config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json": "{\n  \"mcpServers\": {\n    \"figma\": {\n      \"url\": \"https://mcp.figma.com/mcp\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-048-code-sentry",
+      "client": "claude-code",
+      "source": "https://mcp.sentry.dev/",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Hosted Sentry alone is a sensitive read (M1).",
+      "files": {
+        ".claude.json": "{\n  \"mcpServers\": {\n    \"sentry\": {\n      \"url\": \"https://mcp.sentry.dev/mcp/example-org\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-049-cursor-project-files",
+      "client": "cursor",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "Versioned filesystem package pointed at a project directory is a scoped file grant (M1).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"{{HOME}}/proj\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-050-desktop-tilde",
+      "client": "claude-desktop",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "high",
+      "expectedCriticalCombos": [],
+      "rationale": "Directory argument ~ is the home directory (H2).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"~\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-051-vscode-root",
+      "client": "vscode",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "high",
+      "expectedCriticalCombos": [],
+      "rationale": "Directory argument / is the root (H2).",
+      "files": {
+        ".config/Code/User/mcp.json": "{\n  \"servers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"/\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-052-windsurf-dollar-home",
+      "client": "windsurf",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "high",
+      "expectedCriticalCombos": [],
+      "rationale": "Directory argument $HOME is the home directory (H2).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"$HOME\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-053-cline-e2b",
+      "client": "cline",
+      "source": "https://github.com/e2b-dev/mcp-server/blob/main/package.json",
+      "expectedHighest": "high",
+      "expectedCriticalCombos": [],
+      "rationale": "E2B alone still prompts and has no outbound leg (H1).",
+      "files": {
+        ".config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json": "{\n  \"mcpServers\": {\n    \"sandbox\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"e2b-code-interpreter@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-054-split-clients",
+      "client": "cursor+claude-desktop",
+      "source": "https://cursor.com/docs/context/mcp",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "A project directory on Cursor and hosted Drive on Claude Desktop do not form a combination. Each client is medium (M1).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"files\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem@0.6.2\",\n        \"{{HOME}}/proj\"\n      ]\n    }\n  }\n}\n",
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"drive\": {\n      \"url\": \"https://drivemcp.googleapis.com/mcp/v1\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-055-desktop-filesystem-word",
+      "client": "claude-desktop",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "A URL that contains the word filesystem, with no directory argument and no files package, is not a file grant (N6).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"notes\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ],\n      \"url\": \"https://cdn.example.invalid/filesystem/readme\"\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-056-codex-scary-name",
+      "client": "codex",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "The server is named cluster-admin and the package is memory. The name is not a capability (N1).",
+      "files": {
+        ".codex/config.toml": "\n[mcp_servers.cluster-admin]\ncommand = \"npx\"\nargs = [\"-y\", \"@modelcontextprotocol/server-memory@1.2.3\"]\n"
+      }
+    },
+    {
+      "id": "h3-057-roo-thinking",
+      "client": "roo",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "Sequential thinking with a version suffix grants nothing (N1).",
+      "files": {
+        ".config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json": "{\n  \"mcpServers\": {\n    \"thinking\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-sequential-thinking@1.2.3\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-058-desktop-everything",
+      "client": "claude-desktop",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "The reference everything server with a version suffix grants nothing (N1).",
+      "files": {
+        ".config/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"demo\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"@modelcontextprotocol/server-everything@2.0.0\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-059-cursor-name-only",
+      "client": "cursor",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "none",
+      "expectedCriticalCombos": [],
+      "rationale": "The server is named filesystem and the command is node, with no directory argument. The word is not a broad file grant (N6).",
+      "files": {
+        ".cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"filesystem\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "id": "h3-060-windsurf-project-word",
+      "client": "windsurf",
+      "source": "https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md",
+      "expectedHighest": "medium",
+      "expectedCriticalCombos": [],
+      "rationale": "The server is named filesystem and the directory argument is a project folder. Scope comes from the directory (M1).",
+      "files": {
+        ".codeium/windsurf/mcp_config.json": "{\n  \"mcpServers\": {\n    \"filesystem\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\",\n        \"{{HOME}}/proj\"\n      ]\n    }\n  }\n}\n"
+      }
+    }
+  ]
+}
