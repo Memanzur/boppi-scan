@@ -1,10 +1,11 @@
 /** Consent-gated, metadata-only local MCP scanner for explicitly selected configs. */
 (function (root, factory) {
   const models = typeof require === 'function' ? require('./models') : globalThis.BoppiAgentSecurityModels;
-  const api = factory(models);
+  const prepareToolName = typeof require === 'function' ? require('./toolIdentity').prepareToolName : (value => String(value || '').replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 120));
+  const api = factory(models, prepareToolName);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.BoppiLocalMcpScanner = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (models) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (models, prepareToolName) {
   'use strict';
 
   const SOURCE_SPECS = Object.freeze({
@@ -163,7 +164,10 @@
       if (env.names.length) capabilities.push('environment_access');
       if (env.credentialReferences.length) capabilities.push('credential_access');
       if (Array.isArray(server.filesystemPaths) && server.filesystemPaths.length) capabilities.push('filesystem_access');
-      const tools = safeList(server.tools, `${serverName}.tools`).map(value => value.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 120)).filter(Boolean);
+      const tools = (Array.isArray(server.tools) ? server.tools : []).map(entry => {
+        const raw = typeof entry === 'string' ? entry : (entry && typeof entry === 'object' ? (entry.name || entry.id || '') : '');
+        return typeof raw === 'string' ? prepareToolName(raw).name : '';
+      }).filter(Boolean);
       const createdAt = observedAt;
       const record = models.createMCPServer({
         id:models.stableId('mcp', [input.source, configPath, serverName, server.command || server.url || '']),
@@ -171,7 +175,7 @@
         agentId:agent.id, name:serverName,
         command:sanitizeCommand(server.command),
         arguments:args, endpoint:sanitizeEndpoint(server.url || server.endpoint), configPath,
-        exposedTools:tools, capabilities:[...new Set(capabilities)], capabilityGrades:server.capabilityGrades && typeof server.capabilityGrades === 'object' ? server.capabilityGrades : {}, trustStatus:trustStatus(server.trustStatus),
+        exposedTools:tools, tools:Array.isArray(server.actionTiers) ? server.actionTiers : [], capabilities:[...new Set(capabilities)], capabilityGrades:server.capabilityGrades && typeof server.capabilityGrades === 'object' ? server.capabilityGrades : {}, trustStatus:trustStatus(server.trustStatus),
         filesystemPathCount:Array.isArray(server.filesystemPaths) ? server.filesystemPaths.length : 0,
         environmentVariableNames:env.names, credentialReferences:env.credentialReferences,
         dryRun:input.dryRun !== false, confidence:0.85, source:{...source, observedAt:createdAt}, createdAt, updatedAt:createdAt,

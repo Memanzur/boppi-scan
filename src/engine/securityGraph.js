@@ -288,8 +288,24 @@
         metadata: { trustStatus: server.trustStatus || 'unknown' },
       });
       builder.addEdge(agentNode, serverNode, 'agent_connects_to_mcp', server);
+      const tierByName = new Map();
+      for (const entry of server.tools || []) {
+        if (!entry || typeof entry.name !== 'string') continue;
+        const tier = entry.action_tier;
+        if (tier !== 'read' && tier !== 'write' && tier !== 'destructive' && tier !== 'unknown') continue;
+        tierByName.set(entry.name.toLowerCase(), entry);
+      }
       for (const toolName of server.exposedTools || []) {
-        const tool = derivedNode(builder, 'tool', server.id, toolName.toLowerCase(), 'tool', toolName, server, {});
+        const labeled = tierByName.get(String(toolName).toLowerCase());
+        const metadata = {};
+        if (labeled) {
+          metadata.actionTier = labeled.action_tier;
+          metadata.actionTierLabel = labeled.action_tier === 'unknown' ? 'needs review' : (labeled.action_tier_label || labeled.action_tier);
+          metadata.actionTierEvidence = typeof labeled.action_tier_evidence === 'string' ? labeled.action_tier_evidence : '';
+          metadata.autoAllowable = labeled.action_tier === 'read' && labeled.auto_allowable === true && labeled.high_reach !== true;
+          metadata.highReach = labeled.high_reach === true;
+        }
+        const tool = derivedNode(builder, 'tool', server.id, toolName.toLowerCase(), 'tool', toolName, server, metadata);
         builder.addEdge(serverNode, tool, 'mcp_exposes_tool', server);
       }
       for (const raw of server.capabilities || []) {

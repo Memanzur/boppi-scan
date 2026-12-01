@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch } = require('./mcpCatalog');
+const { prepareToolName } = require('../engine/toolIdentity');
 const { installerPackage, commandStem, unwrapLaunch } = require('./discovery/secrets');
 
 const GRADE_RANK = Object.freeze({ substring: 1, allowlist: 2, observed: 3 });
@@ -132,12 +133,12 @@ function isExistingDirectory(candidate) {
 }
 
 function toolNameOf(value) {
-  if (typeof value === 'string') return value.trim();
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    const raw = typeof value.name === 'string' ? value.name : typeof value.id === 'string' ? value.id : '';
-    return raw.trim();
-  }
-  return '';
+  const raw = typeof value === 'string'
+    ? value
+    : (value && typeof value === 'object' && !Array.isArray(value)
+      ? (typeof value.name === 'string' ? value.name : (typeof value.id === 'string' ? value.id : ''))
+      : '');
+  return prepareToolName(raw).name;
 }
 
 /** python3.11rc1, node22, node.cmd, and a quoted Windows path are interpreters. */

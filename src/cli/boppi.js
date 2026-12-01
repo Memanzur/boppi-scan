@@ -110,6 +110,8 @@ function usage() {
     'Privacy: local commands never use the network. push and watch send one scan\'s sanitized',
     'inventory only. Secret values, file contents, raw paths, and ~/.boppi/history.json are',
     'never uploaded. Watch repeats that scan; it does not protect the machine. Every file read is listed.',
+    'Tool action tiers (read, write, destructive, or unknown) come from the config, the catalog,',
+    'and tool names already collected. The scan does not start MCP server commands to label them.',
   ].join('\n');
 }
 

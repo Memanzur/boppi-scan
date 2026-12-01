@@ -334,10 +334,25 @@ function technicalHtml(report) {
   const ranked = rankPredictions(report.predictions || [], paths);
   const plan = report.remediationPlan;
   const editSentence = step => `Remove the "${step.edit.server}" entry from ${step.client.label}'s MCP configuration.`;
+  const tierClass = tool => {
+    if (tool.action_tier === 'unknown') return 'tier tier-review';
+    if (tool.action_tier === 'destructive') return 'tier tier-destructive';
+    if (tool.action_tier === 'write') return 'tier tier-write';
+    return 'tier tier-read';
+  };
+  const tierText = tool => {
+    if (tool.action_tier === 'unknown') return 'needs review';
+    return tool.action_tier_label || tool.action_tier || 'needs review';
+  };
+  const toolTierCell = server => {
+    const tools = Array.isArray(server.tools) ? server.tools : [];
+    if (!tools.length) return '<span class="muted">No declared tools</span>';
+    return tools.map(tool => `<div class="tool-tier"><b>${esc(tool.name)}</b> <span class="${tierClass(tool)}">${esc(tierText(tool))}</span>${tool.high_reach ? ' <span class="tier tier-reach">high reach</span>' : ''}${tool.auto_allowable === true ? '' : ' <span class="not-allowable">not auto-allowable</span>'}</div><div class="muted small">${esc(tool.action_tier_evidence || '')}</div>`).join('');
+  };
   const serverRows = inventory.mcpServers.map(server => {
     const agent = inventory.agents.find(candidate => candidate.id === server.agentId);
     const capabilities = (server.capabilities || []).join(', ') || 'No supported capability identified';
-    return `<tr><td><b>${esc(server.name)}</b></td><td>${esc(agent?.name || 'Unknown agent')}</td><td>${esc(capabilities)}</td></tr>`;
+    return `<tr><td><b>${esc(server.name)}</b></td><td>${esc(agent?.name || 'Unknown agent')}</td><td>${esc(capabilities)}</td><td>${toolTierCell(server)}</td></tr>`;
   }).join('');
   const coverageNote = report.incomplete?.length
     ? `Incomplete sources: ${report.incomplete.join(', ')}.`
@@ -364,9 +379,10 @@ function technicalHtml(report) {
   </div>
 
   <h2>Discovered MCP servers and capabilities</h2>
+  <p class="tech-meta">Each tool has an action tier of read, write, destructive, or unknown, written out in words. Unknown is shown as needs review. Unknown and destructive are not auto-allowable. A high reach tool is not auto-allowable, even when the tier is read. A server that runs on this computer can raise a tier. The tier is potential reach. It does not block the tool, and the scan does not start the server command to decide it.</p>
   <div class="table-scroll"><table>
-    <thead><tr><th>Server</th><th>Agent</th><th>Supported capabilities</th></tr></thead>
-    <tbody>${serverRows || '<tr><td colspan="3" class="muted">No supported MCP servers were found in the examined files.</td></tr>'}</tbody>
+    <thead><tr><th>Server</th><th>Agent</th><th>Supported capabilities</th><th>Tool action tiers</th></tr></thead>
+    <tbody>${serverRows || '<tr><td colspan="4" class="muted">No supported MCP servers were found in the examined files.</td></tr>'}</tbody>
   </table></div>
 
   ${report.historyChanges ? `<h2>Changes since last scan</h2><div class="card"><div class="kv">${report.historyChanges.newPaths} new exposure paths · ${report.historyChanges.resolvedPaths} resolved/no longer present · ${report.historyChanges.agentDelta >= 0 ? '+' : ''}${report.historyChanges.agentDelta} agents · ${report.historyChanges.serverDelta >= 0 ? '+' : ''}${report.historyChanges.serverDelta} MCP servers.</div></div>` : '<h2>Changes since last scan</h2><div class="card muted">First local scan. Run Boppi again after changing the environment to compare results.</div>'}
@@ -415,7 +431,7 @@ function technicalHtml(report) {
   <div class="privacy">
     <b>Privacy.</b> This report was generated entirely on this machine. Files read (metadata only, sanitized in memory):
     ${report.portableFilesRead.length ? `<br>${report.portableFilesRead.map(file => `<code>${esc(file)}</code>`).join('<br>')}` : ' none.'}
-    <br>Secret values, file contents, and raw path names are never collected; paths become fingerprints. Capabilities marked as inferred come from the server's evidenced identity (package names, directory arguments, environment variable names).
+    <br>Secret values, file contents, and raw path names are never collected; paths become fingerprints. Capabilities marked as inferred come from the server's evidenced identity (package names, directory arguments, environment variable names). Tool action tiers use those same facts plus the tool name. Evidence notes do not include secret values or file contents.
   </div>`;
 }
 
@@ -466,6 +482,14 @@ function renderHtml(report) {
   .lead { margin-top:10px; font-size:17px; font-weight:650; }
   .why, .fix { margin-top:8px; }
   .why span, .fix span { font-weight:800; }
+  .tier { display:inline-block; font-size:12px; font-weight:800; letter-spacing:.02em; padding:3px 8px; border-radius:999px; border:1px solid var(--line); vertical-align:middle; }
+  .tier-read { background:#faf7f2; color:var(--ink); }
+  .tier-write { background:#fef9c3; color:#854d0e; }
+  .tier-destructive { background:#ffedd5; color:#9a3412; }
+  .tier-review { background:#f5f0e6; color:#44403c; border-color:#a8a29e; }
+  .tier-reach { background:#fff7ed; color:#9a3412; border-color:#fdba74; }
+  .not-allowable { font-weight:700; color:#44403c; }
+  .tool-tier { margin-top:4px; }
   .sev { display:inline-block; font-size:12px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; padding:3px 8px; border-radius:999px; }
   .sev-critical { background:var(--crit-bg); color:var(--crit); } .sev-high { background:var(--high-bg); color:var(--high); }
   .sev-medium { background:var(--med-bg); color:var(--med); } .sev-low { background:var(--low-bg); color:var(--low); }

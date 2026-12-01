@@ -17,7 +17,7 @@
   // Bump when ids, path semantics, templates, or inference change meaning.
   const ENGINE_VERSION = '1.0.0';
   const FORBIDDEN_KEY = /(token|secret|password|private[_-]?key|file[_-]?contents?|raw[_-]?contents?|env(?:ironment)?[_-]?values?)/i;
-  const SECRET_VALUE = /(-----BEGIN [^-]*PRIVATE KEY-----|(?:^|[^A-Za-z0-9])(?:sk|ghp|xox[baprs])-[A-Za-z0-9_-]{12,}|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+)/i;
+  const SECRET_VALUE = /(?:-----BEGIN[\s-]*[A-Z0-9 ]*PRIVATE[\s-]*KEY[\s-]*-----|BEGIN[A-Z]*PRIVATEKEY|(?:^|[^A-Za-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[abprs]-)[A-Za-z0-9_-]{8,}|(?:^|[^A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+)/i;
   const SAFE_TRUST = new Set(['verified', 'unverified', 'unknown']);
   const SAFE_STATUS = new Set(['active', 'inactive', 'unknown', 'open', 'resolved', 'accepted', 'dismissed', 'acknowledged', 'assigned', 'in_progress', 'accepted_risk', 'false_positive']);
   const REMEDIATION_STATUS = new Set(['open', 'in_progress', 'completed', 'cancelled']);
@@ -176,6 +176,39 @@
     }
     return out;
   }
+  const ACTION_TIERS = new Set(['read', 'write', 'destructive', 'unknown']);
+  function actionTools(value) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const entry of value) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const name = typeof entry.name === 'string' ? entry.name.trim().slice(0, 120) : '';
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      const tier = ACTION_TIERS.has(entry.action_tier) ? entry.action_tier : 'unknown';
+      const evidence = typeof entry.action_tier_evidence === 'string' && entry.action_tier_evidence.trim()
+        ? entry.action_tier_evidence.trim().slice(0, 240)
+        : 'No evidence recorded.';
+      const highReach = entry.high_reach === true;
+      const highReachEvidence = highReach && typeof entry.high_reach_evidence === 'string'
+        ? entry.high_reach_evidence.trim().slice(0, 240)
+        : '';
+      const label = tier === 'unknown'
+        ? 'needs review'
+        : (typeof entry.action_tier_label === 'string' && entry.action_tier_label.trim() ? entry.action_tier_label.trim().slice(0, 40) : tier);
+      out.push({
+        name,
+        action_tier: tier,
+        action_tier_label: label,
+        action_tier_evidence: evidence,
+        auto_allowable: tier === 'read' && entry.auto_allowable === true && !highReach,
+        high_reach: highReach,
+        ...(highReachEvidence ? { high_reach_evidence: highReachEvidence } : {}),
+      });
+    }
+    return out;
+  }
   function createMCPServer(input) {
     const clean = safeValue(input, 'mcpServer');
     return {
@@ -187,6 +220,7 @@
       endpoint: optionalString(clean.endpoint, 'mcpServer.endpoint'),
       configPath: optionalString(clean.configPath, 'mcpServer.configPath'),
       exposedTools: Array.isArray(clean.exposedTools) ? clean.exposedTools.map(v => requiredString(v, 'mcpServer.exposedTools')) : [],
+      tools: actionTools(clean.tools),
       capabilities: Array.isArray(clean.capabilities) ? clean.capabilities.map(v => requiredString(v, 'mcpServer.capabilities')) : [],
       capabilityGrades: capabilityGrades(clean.capabilityGrades),
       filesystemPathCount: Number.isFinite(Number(clean.filesystemPathCount)) ? Math.max(0, Number(clean.filesystemPathCount)) : 0,
