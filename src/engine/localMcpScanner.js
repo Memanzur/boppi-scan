@@ -176,6 +176,7 @@
         command:sanitizeCommand(server.command),
         arguments:args, endpoint:sanitizeEndpoint(server.url || server.endpoint), configPath,
         exposedTools:tools, tools:Array.isArray(server.actionTiers) ? server.actionTiers : [], capabilities:[...new Set(capabilities)], capabilityGrades:server.capabilityGrades && typeof server.capabilityGrades === 'object' ? server.capabilityGrades : {}, trustStatus:trustStatus(server.trustStatus),
+        productionClass:server.productionClass, productionFamily:server.productionFamily, productionCredential:server.productionCredential, productionEmpty:server.productionEmpty,
         filesystemPathCount:Array.isArray(server.filesystemPaths) ? server.filesystemPaths.length : 0,
         environmentVariableNames:env.names, credentialReferences:env.credentialReferences,
         dryRun:input.dryRun !== false, confidence:0.85, source:{...source, observedAt:createdAt}, createdAt, updatedAt:createdAt,

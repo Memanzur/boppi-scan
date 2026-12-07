@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A hosted production system an agent can write or destroy is a high finding on its own (AE-015, 45 rule points). That covers a Stripe live secret key, Stripe or billing MCP tools labeled write or destructive, a production Supabase project or service role key, a managed production database, and a cloud admin tool labeled write or destructive. Read-only flags, read tiers, test keys such as `sk_test_`, and staging or non-production Supabase refs keep the previous score. Unknown tiers, a restricted Stripe live key, and a database host that is only an IP address do not raise the score.
+
 ## 0.6.0-beta.0 - 2026-12-01
 
 Action tier labeling for every discovered MCP tool.

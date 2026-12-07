@@ -177,6 +177,9 @@
     return out;
   }
   const ACTION_TIERS = new Set(['read', 'write', 'destructive', 'unknown']);
+  const PRODUCTION_CLASS = new Set(['hosted', 'read-only', 'test', 'ambiguous']);
+  const PRODUCTION_FAMILY = new Set(['payment', 'billing', 'supabase', 'database', 'cloud-admin']);
+  const PRODUCTION_CREDENTIAL = new Set(['write', 'none', 'ambiguous']);
   function actionTools(value) {
     if (!Array.isArray(value)) return [];
     const out = [];
@@ -223,6 +226,10 @@
       tools: actionTools(clean.tools),
       capabilities: Array.isArray(clean.capabilities) ? clean.capabilities.map(v => requiredString(v, 'mcpServer.capabilities')) : [],
       capabilityGrades: capabilityGrades(clean.capabilityGrades),
+      ...(PRODUCTION_CLASS.has(clean.productionClass) ? { productionClass: clean.productionClass } : {}),
+      ...(PRODUCTION_FAMILY.has(clean.productionFamily) ? { productionFamily: clean.productionFamily } : {}),
+      ...(PRODUCTION_CREDENTIAL.has(clean.productionCredential) ? { productionCredential: clean.productionCredential } : {}),
+      ...(clean.productionEmpty === 'write' ? { productionEmpty: 'write' } : {}),
       filesystemPathCount: Number.isFinite(Number(clean.filesystemPathCount)) ? Math.max(0, Number(clean.filesystemPathCount)) : 0,
       environmentVariableNames: Array.isArray(clean.environmentVariableNames) ? clean.environmentVariableNames.map(v => requiredString(v, 'mcpServer.environmentVariableNames')) : [],
       credentialReferences: Array.isArray(clean.credentialReferences) ? clean.credentialReferences.map(v => requiredString(v, 'mcpServer.credentialReferences')) : [],

@@ -29,6 +29,7 @@ const SUITES = [
   'verify-detection-gate.js',
   'verify-exfil-shell.js',
   'verify-action-tier.js',
+  'verify-hosted-production.js',
   'eval-corpus.js',
 ];
 

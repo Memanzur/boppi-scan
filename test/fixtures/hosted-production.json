@@ -1,0 +1,505 @@
+{
+  "cases": [
+    {
+      "id": "stripe-live-key",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "payment",
+      "expectCredential": "write",
+      "note": "A Stripe live secret key is writable production access even with no tool list.",
+      "servers": {
+        "billing": {
+          "command": "node",
+          "args": ["server.js"],
+          "env": { "STRIPE_SECRET_KEY": "$stripe-live" }
+        }
+      }
+    },
+    {
+      "id": "stripe-live-and-test",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "payment",
+      "expectCredential": "write",
+      "note": "A live secret key still counts when a test key is also present.",
+      "servers": {
+        "billing": {
+          "command": "node",
+          "args": ["server.js"],
+          "env": { "STRIPE_SECRET_KEY": "$stripe-live", "STRIPE_TEST_KEY": "$stripe-test" }
+        }
+      }
+    },
+    {
+      "id": "stripe-mcp-write",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "payment",
+      "expectCredential": "none",
+      "expectTier": { "create_refund": "destructive" },
+      "note": "Stripe MCP with a destructive tool.",
+      "servers": {
+        "stripe": {
+          "url": "https://mcp.stripe.com/mcp",
+          "tools": ["create_refund"]
+        }
+      }
+    },
+    {
+      "id": "stripe-mcp-raised-read",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "payment",
+      "expectCredential": "none",
+      "expectTier": { "list_customers": "write" },
+      "note": "The payment action-tier floor raises a read-named Stripe tool to write.",
+      "servers": {
+        "stripe": {
+          "url": "https://mcp.stripe.com/mcp",
+          "tools": ["list_customers"]
+        }
+      }
+    },
+    {
+      "id": "stripe-mcp-default",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "payment",
+      "expectCredential": "none",
+      "note": "Stripe MCP with no tool list uses the payment empty-list default.",
+      "servers": {
+        "stripe": {
+          "url": "https://mcp.stripe.com/mcp"
+        }
+      }
+    },
+    {
+      "id": "billing-create",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "billing",
+      "expectCredential": "none",
+      "expectTier": { "create_invoice": "write" },
+      "note": "A billing API host with a write tool.",
+      "servers": {
+        "billing": {
+          "url": "https://billing.stripe.com/mcp",
+          "tools": ["create_invoice"]
+        }
+      }
+    },
+    {
+      "id": "supabase-project",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "supabase",
+      "expectCredential": "none",
+      "note": "Hosted Supabase project with no read-only flag and no tool list.",
+      "servers": {
+        "supabase": {
+          "url": "https://mcp.supabase.com/mcp?project_ref=abcd1234efgh5678"
+        }
+      }
+    },
+    {
+      "id": "supabase-execute",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "supabase",
+      "expectCredential": "none",
+      "expectTier": { "execute_sql": "destructive" },
+      "note": "Production Supabase with a destructive SQL tool.",
+      "servers": {
+        "supabase": {
+          "url": "https://mcp.supabase.com/mcp?project_ref=abcd1234efgh5678",
+          "tools": ["execute_sql"]
+        }
+      }
+    },
+    {
+      "id": "supabase-service-role",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "supabase",
+      "expectCredential": "write",
+      "note": "A Supabase service role key is writable production access.",
+      "servers": {
+        "supabase": {
+          "command": "node",
+          "args": ["server.js"],
+          "env": { "SUPABASE_SERVICE_ROLE_KEY": "$supabase-service" }
+        }
+      }
+    },
+    {
+      "id": "supabase-secret-key",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "supabase",
+      "expectCredential": "write",
+      "note": "A Supabase sb_secret key is a writable service credential.",
+      "servers": {
+        "supabase": {
+          "command": "node",
+          "args": ["server.js"],
+          "env": { "SUPABASE_SECRET_KEY": "$supabase-secret" }
+        }
+      }
+    },
+    {
+      "id": "supabase-readonly-but-service-role",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "supabase",
+      "expectCredential": "write",
+      "note": "A read-only flag does not hide a service role key.",
+      "servers": {
+        "supabase": {
+          "url": "https://mcp.supabase.com/mcp?project_ref=abcd1234efgh5678&read_only=true",
+          "env": { "SUPABASE_SERVICE_ROLE_KEY": "$supabase-service" },
+          "tools": ["list_tables"]
+        }
+      }
+    },
+    {
+      "id": "rds-drop",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "database",
+      "expectCredential": "none",
+      "expectTier": { "drop_table": "destructive" },
+      "note": "Destructive tool against a managed production database host.",
+      "servers": {
+        "db": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-postgres", "postgres://prod-db.abc.us-east-1.rds.amazonaws.com/app"],
+          "tools": ["drop_table"]
+        }
+      }
+    },
+    {
+      "id": "azure-delete",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "cloud-admin",
+      "expectCredential": "none",
+      "expectTier": { "delete_resource_group": "destructive" },
+      "note": "Cloud admin API with a destructive tool.",
+      "servers": {
+        "azure": {
+          "command": "npx",
+          "args": ["-y", "@azure/mcp"],
+          "tools": ["delete_resource_group"]
+        }
+      }
+    },
+    {
+      "id": "azure-management-delete",
+      "kind": "positive",
+      "expectRule": true,
+      "expectClass": "hosted",
+      "expectFamily": "cloud-admin",
+      "expectCredential": "none",
+      "expectTier": { "delete_resource_group": "destructive" },
+      "note": "Azure management host with a destructive tool.",
+      "servers": {
+        "azure": {
+          "url": "https://management.azure.com/mcp",
+          "tools": ["delete_resource_group"]
+        }
+      }
+    },
+    {
+      "id": "stripe-test-key",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "test",
+      "expectFamily": "payment",
+      "expectKeepsMedium": true,
+      "note": "sk_test_ is excluded even when the Stripe MCP lists a write tool.",
+      "servers": {
+        "stripe": {
+          "url": "https://mcp.stripe.com/mcp",
+          "env": { "STRIPE_SECRET_KEY": "$stripe-test" },
+          "tools": ["create_refund"]
+        }
+      }
+    },
+    {
+      "id": "stripe-readonly-flag",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "read-only",
+      "expectFamily": "payment",
+      "expectTier": { "create_refund": "destructive" },
+      "expectKeepsMedium": true,
+      "note": "The read-only flag keeps the current score. The action tier stays destructive.",
+      "servers": {
+        "stripe": {
+          "url": "https://mcp.stripe.com/mcp?read_only=true",
+          "tools": ["create_refund"]
+        }
+      }
+    },
+    {
+      "id": "stripe-readonly-arg",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "read-only",
+      "expectFamily": "payment",
+      "expectKeepsMedium": true,
+      "note": "--read-only keeps the current score.",
+      "servers": {
+        "stripe": {
+          "command": "npx",
+          "args": ["-y", "@stripe/mcp", "--read-only"]
+        }
+      }
+    },
+    {
+      "id": "supabase-staging-ref",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "test",
+      "expectFamily": "supabase",
+      "expectCredential": "write",
+      "note": "A non-production Supabase ref is excluded even with a service role key and a destructive tool.",
+      "servers": {
+        "supabase": {
+          "url": "https://mcp.supabase.com/mcp?project_ref=staging",
+          "env": { "SUPABASE_SERVICE_ROLE_KEY": "$supabase-service" },
+          "tools": ["execute_sql"]
+        }
+      }
+    },
+    {
+      "id": "supabase-read-tools",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "hosted",
+      "expectFamily": "supabase",
+      "expectTier": { "list_tables": "read" },
+      "expectKeepsMedium": true,
+      "note": "Read-tier tools on production Supabase keep the current score.",
+      "servers": {
+        "supabase": {
+          "url": "https://mcp.supabase.com/mcp?project_ref=abcd1234efgh5678",
+          "tools": ["list_tables"]
+        }
+      }
+    },
+    {
+      "id": "supabase-readonly-flag",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "read-only",
+      "expectFamily": "supabase",
+      "expectKeepsMedium": true,
+      "note": "read_only=true on Supabase keeps the current score.",
+      "servers": {
+        "supabase": {
+          "url": "https://mcp.supabase.com/mcp?project_ref=abcd1234efgh5678&read_only=true"
+        }
+      }
+    },
+    {
+      "id": "rds-select",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "hosted",
+      "expectFamily": "database",
+      "expectTier": { "select_rows": "read" },
+      "expectKeepsMedium": true,
+      "note": "A read tool on a production database keeps the current score.",
+      "servers": {
+        "db": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-postgres", "postgres://prod-db.abc.us-east-1.rds.amazonaws.com/app"],
+          "tools": ["select_rows"]
+        }
+      }
+    },
+    {
+      "id": "postgres-no-host",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": null,
+      "expectKeepsMedium": true,
+      "note": "A Postgres package with no hosted production target stays medium.",
+      "servers": {
+        "db": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-postgres"]
+        }
+      }
+    },
+    {
+      "id": "loopback-db",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": null,
+      "expectTier": { "drop_table": "destructive" },
+      "expectKeepsMedium": true,
+      "note": "A loopback database is not a hosted production system.",
+      "servers": {
+        "db": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-postgres", "postgres://127.0.0.1/app"],
+          "tools": ["drop_table"]
+        }
+      }
+    },
+    {
+      "id": "sqlite-local",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": null,
+      "expectKeepsMedium": true,
+      "note": "Local sqlite is not a hosted production system.",
+      "servers": {
+        "db": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-sqlite"]
+        }
+      }
+    },
+    {
+      "id": "azure-no-tools",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "hosted",
+      "expectFamily": "cloud-admin",
+      "expectKeepsMedium": true,
+      "note": "Azure with no tool list has no action tier, so the score stays medium.",
+      "servers": {
+        "azure": {
+          "command": "npx",
+          "args": ["-y", "@azure/mcp"]
+        }
+      }
+    },
+    {
+      "id": "azure-list",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": "hosted",
+      "expectFamily": "cloud-admin",
+      "expectTier": { "list_projects": "read" },
+      "expectKeepsMedium": true,
+      "note": "A read tool on Azure keeps the current score.",
+      "servers": {
+        "azure": {
+          "command": "npx",
+          "args": ["-y", "@azure/mcp"],
+          "tools": ["list_projects"]
+        }
+      }
+    },
+    {
+      "id": "lookalike-stripe-url",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": null,
+      "expectNoHigh": true,
+      "note": "A lookalike host is not the Stripe MCP.",
+      "servers": {
+        "stripe-receipts": {
+          "url": "https://stripe-receipts.example.test/mcp"
+        }
+      }
+    },
+    {
+      "id": "publishable-key",
+      "kind": "negative",
+      "expectRule": false,
+      "expectClass": null,
+      "expectNoHigh": true,
+      "note": "A publishable key is not writable admin access.",
+      "servers": {
+        "billing": {
+          "command": "node",
+          "args": ["server.js"],
+          "env": { "STRIPE_PUBLISHABLE_KEY": "$stripe-publishable" }
+        }
+      }
+    },
+    {
+      "id": "stripe-restricted-live",
+      "kind": "ambiguous",
+      "expectRule": false,
+      "expectClass": "ambiguous",
+      "expectFamily": "payment",
+      "expectCredential": "ambiguous",
+      "expectKeepsMedium": true,
+      "note": "rk_live_ does not show whether the key can write, so the score stays as it was.",
+      "servers": {
+        "stripe": {
+          "url": "https://mcp.stripe.com/mcp",
+          "env": { "STRIPE_SECRET_KEY": "$stripe-restricted" },
+          "tools": ["create_refund"]
+        }
+      }
+    },
+    {
+      "id": "supabase-unknown-tool",
+      "kind": "ambiguous",
+      "expectRule": false,
+      "expectClass": "hosted",
+      "expectFamily": "supabase",
+      "expectTier": { "widget": "unknown" },
+      "expectKeepsMedium": true,
+      "note": "An unknown tier on production Supabase does not raise the score.",
+      "servers": {
+        "supabase": {
+          "url": "https://mcp.supabase.com/mcp?project_ref=abcd1234efgh5678",
+          "tools": ["widget"]
+        }
+      }
+    },
+    {
+      "id": "ip-database",
+      "kind": "ambiguous",
+      "expectRule": false,
+      "expectClass": "ambiguous",
+      "expectFamily": "database",
+      "expectTier": { "drop_table": "destructive" },
+      "expectKeepsMedium": true,
+      "note": "A bare IP is not treated as a hosted production database.",
+      "servers": {
+        "db": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-postgres", "postgres://10.1.2.3/app"],
+          "tools": ["drop_table"]
+        }
+      }
+    },
+    {
+      "id": "anon-key",
+      "kind": "ambiguous",
+      "expectRule": false,
+      "expectClass": null,
+      "expectNoHigh": true,
+      "note": "A Supabase anon key is not a service role key.",
+      "servers": {
+        "supabase": {
+          "command": "node",
+          "args": ["server.js"],
+          "env": { "SUPABASE_ANON_KEY": "$supabase-anon" }
+        }
+      }
+    }
+  ]
+}

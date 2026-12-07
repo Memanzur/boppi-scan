@@ -33,13 +33,20 @@ function enrich(mergedServers, home, overlay = null) {
     }
     inferenceByServer[name] = inference;
     overlayByServer[name] = overlayModule.matchClaims(overlay, name, server);
-    mcpServers[name] = {
+    const enriched = {
       ...server,
       capabilities: inference.capabilities,
       capabilityGrades: inference.capabilityGrades,
       filesystemPaths: inference.filesystemPaths.length ? inference.filesystemPaths : server.filesystemPaths,
       actionTiers: labelServerTools(name, server, inference),
     };
+    if (inference.production) {
+      enriched.productionClass = inference.production.class;
+      enriched.productionFamily = inference.production.family;
+      enriched.productionCredential = inference.production.credential;
+      if (inference.production.empty === 'write') enriched.productionEmpty = 'write';
+    }
+    mcpServers[name] = enriched;
   }
   return { config: { mcpServers }, inferenceByServer, overlayByServer };
 }
