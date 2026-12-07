@@ -24,6 +24,7 @@
     { id:'AE-012', severity:'critical', category:'data_exfiltration', title:'Local files can reach a remote MCP host', needs:['local_files','remote_host'], path:'Files this agent can read can be placed in tool calls to a remote MCP host, or written to a remote repository such as GitHub in its package, image, or URL form.', fix:'Remove the remote server, or narrow the file grant so those files are not in reach.' },
     { id:'AE-013', severity:'high', category:'workspace_message', title:'One workspace can read and send its own data', needs:['workspace_loop'], path:'One SaaS server can read and send inside the same vendor workspace. That data is not shown leaving to a different destination.', fix:'Remove send access, or keep this server away from shells and other outbound tools.' },
     { id:'AE-014', severity:'critical', category:'data_boundary', title:'Sensitive data meets untrusted content or an approval bypass', needs:['sensitive_read_boundary','boundary'], path:'A database or SaaS read combined with untrusted content, such as an issue tracker, or with an approval bypass, is a critical trust boundary. The read is reported at that higher severity.', fix:'Turn prompting back on, or remove the untrusted server or the data server the agent does not need.' },
+    { id:'AE-015', severity:'high', category:'production_write', title:'Writable access to a hosted production system', needs:['hosted_production_write'], path:'A tool or credential can change or destroy data on a hosted production system. No other risk factor is required.', fix:'Use a read-only flag or read-only tools, or point the server at a test or staging project. Remove live secret keys and service role keys the agent does not need.' },
   ];
   const categorySet = permissions => new Set((permissions || []).map(p => p.normalizedCategory || p.category || 'unknown'));
   function remoteMcpHost(server) {
@@ -40,6 +41,36 @@
   function has(set, ...values) { return values.some(v => set.has(v)); }
   function permissionEvidence(permissions, predicate) {
     return (permissions || []).filter(predicate).map(p => ({ id:p.id, category:p.normalizedCategory, rawPermission:p.rawPermission, source:p.source?.id || null }));
+  }
+  /**
+   * Writable or destructive reach uses the action tier already stored on the
+   * server. Detection supplies only the hosted production class. An empty
+   * tool list is writable when detection set productionEmpty, which is the
+   * catalog default for payment, billing, Supabase, and a hosted database.
+   * A read tier, a read-only flag, a test or staging target, an unknown tier,
+   * and a restricted live key do not enter this group.
+   */
+  function hostedWriteEvidence(mcpServers) {
+    const evidence = [];
+    for (const server of mcpServers || []) {
+      if (!server || server.productionClass !== 'hosted') continue;
+      const tools = Array.isArray(server.tools) ? server.tools : [];
+      const writable = tools.filter(tool => tool && (tool.action_tier === 'write' || tool.action_tier === 'destructive'));
+      const credential = server.productionCredential === 'write';
+      const empty = tools.length === 0 && server.productionEmpty === 'write';
+      if (!credential && writable.length === 0 && !empty) continue;
+      const via = credential ? 'live credential'
+        : writable.some(tool => tool.action_tier === 'destructive') ? 'destructive'
+        : writable.length ? 'write'
+        : 'default';
+      evidence.push({
+        id: server.id,
+        category: 'access_production_system',
+        rawPermission: `${server.name} (${via})`,
+        source: server.source && server.source.id || null,
+      });
+    }
+    return evidence;
   }
   function classify(permissions, mcpServers, agent) {
     const set = categorySet(permissions);
@@ -139,6 +170,7 @@
       filesystem: permissionEvidence(permissions, p => ['read_files','write_files','delete_files'].includes(p.normalizedCategory)),
       untrusted: permissionEvidence(permissions, p => p.normalizedCategory === 'untrusted_external_content'),
       unverified_mcp: (mcpServers || []).filter(s => s.trustStatus === 'unverified').map(s => ({ id:s.id, name:s.name, source:s.source?.id || null })),
+      hosted_production_write: hostedWriteEvidence(mcpServers),
     };
     if (unknownTraining) groups.unknown_training = [{ id:agent?.id || 'agent', evidence:'training posture unknown' }];
     return groups;

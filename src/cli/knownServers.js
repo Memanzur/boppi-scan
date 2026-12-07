@@ -19,6 +19,7 @@ const os = require('os');
 const { matchIdentity, matchHost, DATA_SOURCE_ROLES, exactPackageMatch, normalizeHost, isLoopbackHost } = require('./mcpCatalog');
 const { prepareToolName } = require('../engine/toolIdentity');
 const { installerPackage, commandStem, unwrapLaunch, isPackageSpec } = require('./discovery/secrets');
+const { classifyHostedProduction, explicitReadOnly } = require('./hostedProduction');
 
 const GRADE_RANK = Object.freeze({ substring: 1, allowlist: 2, observed: 3 });
 
@@ -241,10 +242,7 @@ function toolNameList(spec) {
 
 /** A declared tool list with no send/write name, or an explicit read-only flag, is not a send. */
 function readOnlyScope(spec) {
-  const url = typeof spec.url === 'string' ? spec.url : '';
-  if (/[?&](?:read_only|readonly)=(?:true|1)\b/i.test(url)) return true;
-  const args = Array.isArray(spec.args) ? spec.args : [];
-  if (args.some(arg => /^--read-?only(?:=true|=1)?$/i.test(arg))) return true;
+  if (explicitReadOnly(spec)) return true;
   const names = toolNameList(spec);
   if (!names.length) return false;
   return !names.some(toolName => messageTool(toolName) || /send|post|write|create|update|delete|upload|publish|modify|reply/i.test(toolName));
@@ -407,6 +405,7 @@ function inferCapabilities(name, server, options = {}) {
     filesystemScope,
     filesystemPaths,
     inferences,
+    production: classifyHostedProduction(name, spec, roles, seenEntries),
   };
 }
 
